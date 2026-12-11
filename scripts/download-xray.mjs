@@ -207,6 +207,11 @@ async function main() {
 
 main().catch((err) => {
   console.error('[xray:download] Error:', err.message);
+  if (process.env.GITHUB_ACTIONS) {
+    console.log(
+      `::error title=xray:download::${String(err && err.message).replace(/\r?\n/g, ' ').slice(0, 800)}`,
+    );
+  }
   writeStepSummary(`❌ \`download-xray.mjs\` failed: **${err.message}**`);
   process.exit(1);
 });

@@ -14,6 +14,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  debug-xray-download:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Download Xray-core Windows x64 binary (debug mirror of release.yml)
+        shell: pwsh
+        run: |
+          node scripts/download-xray.mjs --platform win32 --arch x64
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error title=debug-xray::download-xray.mjs exited $LASTEXITCODE"
+            Write-Host "GITHUB_TOKEN set: $([bool]$env:GITHUB_TOKEN)"
+            Write-Host "node: $(node --version)"
+            $rel = Invoke-RestMethod -Headers @{ 'User-Agent'='debug'; 'Accept'='application/vnd.github+json' } -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
+            Write-Host "xray latest: $($rel.tag_name)"
+            $a = $rel.assets | Where-Object { $_.name -eq 'Xray-windows-64.zip' }
+            Write-Host "asset id=$($a.id) size=$($a.size) state=$($a.state)"
+            Write-Host "asset url: $($a.browser_download_url)"
+            try {
+              $r = Invoke-WebRequest -Uri $a.browser_download_url -Method Head -UserAgent 'debug' -MaximumRedirection 5 -SkipHttpErrorCheck
+              Write-Host "HEAD status: $($r.StatusCode) len=$($r.Headers['Content-Length'])"
+            } catch { Write-Host "HEAD failed: $_" }
+            exit 1
+          }
+
   verify-node-ui:
     runs-on: ubuntu-latest
     steps:
