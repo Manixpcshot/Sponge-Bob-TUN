@@ -37,6 +37,7 @@ jobs:
           $tc = Test-Path (Join-Path $env:LOCALAPPDATA 'tauri')
           Write-Host "::notice title=env::makensis=$(if($mk){$mk.Source}else{'NOT-IN-PATH'}) | tauri-cache=$tc"
           $info = (npx tauri info 2>&1 | Out-String)
+          $info = ($info -replace "\x1b\[[0-9;?]*[a-zA-Z]", "") -replace "\r?\n", " ||| "
           Write-Host "::notice title=tauri-info::$($info.Substring(0, [Math]::Min(1200, $info.Length)))"
       - name: cargo build --release (isolate compile)
         shell: pwsh
@@ -46,13 +47,18 @@ jobs:
       - name: npx tauri build --bundles nsis (capture tail)
         shell: pwsh
         run: |
-          $out = & npx tauri build --bundles nsis --ci 2>&1 | Out-String
+          $out = & npx tauri build --bundles nsis --ci --verbose 2>&1 | Out-String
           $code = $LASTEXITCODE
-          Write-Host $out
+          $out = $out -replace "\x1b\[[0-9;?]*[a-zA-Z]", ""
+          $lines = @($out -split "\r?\n" | Where-Object { $_ -ne "" })
+          Write-Host "::notice title=outstats::exit=$code lines=$($lines.Count)"
           if ($code -ne 0) {
-            $tail = ($out -split "`n" | Select-Object -Last 30) -join " ||| "
-            for ($i = 0; $i -lt $tail.Length; $i += 350) {
-              Write-Host "::error title=tauri-tail::$($tail.Substring($i, [Math]::Min(350, $tail.Length - $i)))"
+            $tail = ($lines | Select-Object -Last 40) -join " ||| "
+            $head = ($lines | Select-Object -First 15) -join " ||| "
+            foreach ($part in @("HEAD: $head", "TAIL: $tail")) {
+              for ($i = 0; $i -lt $part.Length; $i += 3500) {
+                Write-Host "::error title=tauri-out::$($part.Substring($i, [Math]::Min(3500, $part.Length - $i)))"
+              }
             }
             exit $code
           }
