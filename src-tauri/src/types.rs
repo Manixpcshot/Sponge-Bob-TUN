@@ -385,6 +385,13 @@ pub struct TrafficDayPoint {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SpeedTestRecord {
+    pub at: i64,
+    pub mbps: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProgressData {
     pub best_jelly_score: u32,
     pub total_jelly_catches: u32,
@@ -392,6 +399,8 @@ pub struct ProgressData {
     pub missions_date: String,
     pub missions_done: Vec<String>,
     pub traffic_history: Vec<TrafficDayPoint>,
+    #[serde(default)]
+    pub speed_history: Vec<SpeedTestRecord>,
     pub last_backup_at: i64,
 }
 
@@ -404,6 +413,7 @@ impl Default for ProgressData {
             missions_date: String::new(),
             missions_done: Vec::new(),
             traffic_history: Vec::new(),
+            speed_history: Vec::new(),
             last_backup_at: 0,
         }
     }
