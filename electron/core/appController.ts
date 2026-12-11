@@ -387,6 +387,7 @@ export class AppController {
     }
     if (this.vaultState.servers.length === 0) {
       const msg = this.localizeError('NO_SERVERS');
+      this.connectionState = 'error';
       this.errorMessage = msg;
       this.emitSnapshot();
       return { ok: false, error: msg };
@@ -434,11 +435,12 @@ export class AppController {
       await this.startTunnelForServer(target);
       return { ok: true };
     } catch (err) {
-      const cleanErr = this.localizeError(sanitizeLogMessage(err));
+      const cleanErr = this.localizeError(err instanceof Error ? err.message : sanitizeLogMessage(err));
       this.connectionState = 'error';
       this.activeServerId = null;
       this.connectedSince = null;
       this.errorMessage = cleanErr;
+      await this.xrayManager.stop();
       await this.systemProxy.disable();
       this.emitSnapshot();
       return { ok: false, error: cleanErr };
@@ -636,7 +638,18 @@ export class AppController {
         this.failedServersInCycle,
       );
 
-      if (!nextBest) return false;
+      if (!nextBest) {
+        // No healthy fallback candidate left: tear the dead tunnel down and surface a
+        // proper error instead of getting stuck in "reconnecting" forever.
+        await this.xrayManager.stop();
+        await this.systemProxy.disable();
+        this.connectionState = 'error';
+        this.activeServerId = null;
+        this.connectedSince = null;
+        this.errorMessage = this.localizeError('NO_HEALTHY_SERVER');
+        this.emitSnapshot();
+        return false;
+      }
 
       await this.startTunnelForServer(nextBest);
       this.emitToast(
@@ -649,6 +662,15 @@ export class AppController {
       return true;
     } catch (err) {
       this.logger.error('Smart fallback switch failed', err);
+      await this.xrayManager.stop();
+      await this.systemProxy.disable();
+      this.connectionState = 'error';
+      this.activeServerId = null;
+      this.connectedSince = null;
+      this.errorMessage = this.localizeError(
+        err instanceof Error ? err.message : sanitizeLogMessage(err),
+      );
+      this.emitSnapshot();
       return false;
     } finally {
       this.isConnectingOrSwitching = false;
@@ -773,6 +795,10 @@ export class AppController {
       NO_SERVERS: {
         fa: 'هیچ سروری در فهرست موجود نیست. ابتدا اشتراک یا فایل npvs را وارد کنید.',
         en: 'No servers available. Import a subscription URL or .npvs file first.',
+      },
+      NO_HEALTHY_SERVER: {
+        fa: 'هیچ سرور سالمی برای اتصال یا سوئیچ خودکار باقی نمانده است.',
+        en: 'No healthy server left to connect or auto-switch to.',
       },
       XRAY_BINARY_MISSING: {
         fa: 'فایل هسته Xray در مسیر برنامه یافت نشد.',
