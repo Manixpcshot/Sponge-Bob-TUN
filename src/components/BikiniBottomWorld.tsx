@@ -57,6 +57,7 @@ interface BikiniBottomWorldProps {
   onProbeLatencies: () => Promise<void>;
   onNavigateSection: (section: AppSection) => void;
   onNotifyPreset: (message: string) => void;
+  onJellyCaught?: (score: number) => void;
 }
 
 interface JellyfishSprite {
@@ -100,6 +101,7 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
   onProbeLatencies,
   onNavigateSection,
   onNotifyPreset,
+  onJellyCaught,
 }) => {
   const [subTab, setSubTab] = useState<'jellyfish' | 'burgers' | 'houses'>('jellyfish');
   const [swarm, setSwarm] = useState<JellyfishSprite[]>(() => makeSwarm(1));
@@ -150,7 +152,10 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
   );
 
   const handleCatchJelly = (id: number) => {
-    setJellyCaught((prev) => prev + 1);
+    setJellyCaught((prev) => {
+      onJellyCaught?.(prev + 1);
+      return prev + 1;
+    });
     setSwarm((prev) =>
       prev.map((j) =>
         j.id === id

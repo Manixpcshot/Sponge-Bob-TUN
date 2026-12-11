@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AppSettings,
   AppSnapshot,
@@ -17,6 +17,22 @@ import { PasswordModal } from './components/PasswordModal';
 import { QuotaCard } from './components/QuotaCard';
 import { ServerList } from './components/ServerList';
 import { SettingsPanel } from './components/SettingsPanel';
+import { ProgressPanel } from './components/ProgressPanel';
+import { QrModal } from './components/QrModal';
+import { SpeedTestCard } from './components/SpeedTestCard';
+import { DiagnosticsPanel } from './components/DiagnosticsPanel';
+import { OnboardingTour } from './components/OnboardingTour';
+import { SimpleMode } from './components/SimpleMode';
+import { MiniBar } from './components/MiniBar';
+import { FriendMascots } from './components/Mascots';
+import {
+  defaultProgress,
+  completeMission,
+  earnAchievements,
+  achievementForSignal,
+} from './progress';
+import { setSoundEnabled, playBubble, playChime, playWhoosh } from './sounds';
+import type { CustomThemeColors, ProgressData } from '../electron/types';
 import { type AppSection, SideNav } from './components/SideNav';
 import { SubscriptionBar } from './components/SubscriptionBar';
 import { TitleBar } from './components/TitleBar';
@@ -46,6 +62,14 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [logs, setLogs] = useState<SafeLogEntry[]>([]);
   const [dragActive, setDragActive] = useState(false);
+  const [progress, setProgress] = useState<ProgressData | null>(null);
+  const [showTour, setShowTour] = useState(false);
+  const [miniBarActive, setMiniBarActive] = useState(
+    () => window.localStorage.getItem('sbt_mini_bar') === '1',
+  );
+  const [qrShare, setQrShare] = useState<{ uri: string; serverName: string } | null>(null);
+  const prevConnectedRef = useRef(false);
+  const tourCheckedRef = useRef(false);
 
   // Password modal state for encrypted .npvs / subscriptions / exports
   const [passwordModal, setPasswordModal] = useState<{
@@ -338,7 +362,155 @@ export function App() {
     }
   };
 
+  // ---- Progress: load, persist, awards ----
+  useEffect(() => {
+    let mounted = true;
+    void bridge.getProgress().then((p) => {
+      if (mounted) {
+        setProgress(p);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!progress) return;
+    void bridge.saveProgress(progress);
+  }, [progress]);
+
+  const recordEvent = (
+    type:
+      | 'connect'
+      | 'jelly'
+      | 'theme'
+      | 'world'
+      | 'ping'
+      | 'speed'
+      | 'diagnostics'
+      | 'serverCount'
+      | 'history',
+    extra?: number,
+  ) => {
+    setProgress((prev) => {
+      const base = prev ?? defaultProgress();
+      const missionMap: Record<string, string | null> = {
+        connect: 'connect-today',
+        ping: 'ping-servers',
+        jelly: 'catch-5-jelly',
+        world: 'visit-world',
+        theme: 'try-theme',
+        speed: null,
+        diagnostics: null,
+        serverCount: null,
+        history: null,
+      };
+      const missionId = missionMap[type];
+      let next = missionId ? completeMission(base, missionId) : base;
+
+      // build achievement signals
+      const ids: string[] = [];
+      if (type === 'connect') ids.push(...achievementForSignal({ type: 'connect' }));
+      if (type === 'jelly') {
+        const total = (next.totalJellyCatches ?? 0) + 1;
+        next = {
+          ...next,
+          totalJellyCatches: total,
+          bestJellyScore: Math.max(next.bestJellyScore ?? 0, extra ?? 0),
+        };
+        ids.push(...achievementForSignal({ type: 'jelly', total }));
+      }
+      if (type === 'speed') ids.push(...achievementForSignal({ type: 'speed', mbps: extra ?? 0 }));
+      if (type === 'diagnostics') ids.push(...achievementForSignal({ type: 'diagnostics' }));
+      if (type === 'serverCount') ids.push(...achievementForSignal({ type: 'servers', count: extra ?? 0 }));
+      if (type === 'history') ids.push(...achievementForSignal({ type: 'traffic-days', days: extra ?? 0 }));
+      if (type === 'ping' && snapshot) {
+        const under100 = snapshot.servers.filter((s) => s.latencyMs !== null && s.latencyMs < 100).length;
+        ids.push(...achievementForSignal({ type: 'ping', under100 }));
+      }
+      if (type === 'theme') {
+        const count = Number(window.localStorage.getItem('sbt_theme_count') ?? '0') + 1;
+        window.localStorage.setItem('sbt_theme_count', String(count));
+        ids.push(...achievementForSignal({ type: 'themes-tried', count }));
+      }
+
+      const newIds = Array.from(new Set(ids)).filter((id) => !next.achievements.includes(id));
+      if (newIds.length > 0) {
+        const medals = t.progress.medals as Record<string, string>;
+        for (const id of newIds) {
+          playChime();
+          pushToast({
+            id: `${Date.now()}-ach-${id}`,
+            level: 'success',
+            title: t.progress.medalsTitle,
+            message: medals[id] ?? id,
+          });
+        }
+        return earnAchievements(next, newIds);
+      }
+      return next;
+    });
+  };
+
+  // sounds toggle
+  useEffect(() => {
+    if (snapshot) {
+      setSoundEnabled(Boolean(settings.soundEffects));
+    }
+  }, [snapshot, settings.soundEffects]);
+
+  // custom theme CSS variables
+  useEffect(() => {
+    const root = document.documentElement;
+    const entries: Array<[string, keyof CustomThemeColors]> = [
+      ['--bg-app', 'bgApp'],
+      ['--bg-surface', 'bgSurface'],
+      ['--bg-elevated', 'bgElevated'],
+      ['--text-primary', 'textPrimary'],
+      ['--accent-yellow', 'accentYellow'],
+      ['--accent-purple', 'accentPurple'],
+      ['--accent-cyan', 'accentCyan'],
+    ];
+    if (settings.theme === 'custom' && settings.customTheme) {
+      for (const [cssVar, key] of entries) {
+        root.style.setProperty(cssVar, settings.customTheme[key]);
+      }
+    } else {
+      for (const [cssVar] of entries) {
+        root.style.removeProperty(cssVar);
+      }
+    }
+  }, [settings.theme, settings.customTheme]);
+
+  // connection state: sounds + progress
+  useEffect(() => {
+    const connected = snapshot?.connectionState === 'connected';
+    if (connected && !prevConnectedRef.current) {
+      recordEvent('connect');
+      if (settings.soundEffects) playChime();
+    }
+    if (!connected && prevConnectedRef.current && settings.soundEffects) {
+      playWhoosh();
+    }
+    prevConnectedRef.current = connected;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot?.connectionState]);
+
+  // first-run tour
+  useEffect(() => {
+    if (snapshot && !tourCheckedRef.current) {
+      tourCheckedRef.current = true;
+      if (window.localStorage.getItem('sbt_tour_done') !== '1') {
+        setShowTour(true);
+      }
+    }
+  }, [snapshot]);
+
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
+    if (patch.theme && patch.theme !== settings.theme) {
+      recordEvent('theme');
+    }
     const next = await bridge.updateSettings(patch);
     setSnapshot(next);
   };
@@ -416,6 +588,21 @@ export function App() {
         />
 
         <main className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-4 overflow-hidden">
+          {settings.uiMode === 'simple' ? (
+            <SimpleMode
+              t={t}
+              snapshot={snapshot}
+              onConnect={() => bridge.connect()}
+              onDisconnect={() => bridge.disconnect()}
+              onSelectServer={(id) => {
+                void bridge.connect('manual', id);
+              }}
+              onExitSimple={() => {
+                void handleUpdateSettings({ uiMode: 'full' });
+              }}
+            />
+          ) : (
+          <>
           {activeSection === 'connection' && (
             <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
               <ConnectionHero
@@ -446,6 +633,20 @@ export function App() {
                 traffic={snapshot.traffic}
                 connectionState={snapshot.connectionState}
               />
+
+              <FriendMascots connectionState={snapshot.connectionState} />
+
+              <SpeedTestCard
+                t={t}
+                connected={snapshot.connectionState === 'connected'}
+                onRun={async () => {
+                  const result = await bridge.speedTest();
+                  if (result.ok && (result.mbps ?? 0) > 0) {
+                    recordEvent('speed', result.mbps);
+                  }
+                  return result;
+                }}
+              />
             </div>
           )}
 
@@ -457,6 +658,7 @@ export function App() {
                 maskedSubscriptionUrl={snapshot.maskedSubscriptionUrl}
                 serverCount={snapshot.servers.length}
                 isUpdating={isUpdatingSub}
+                profiles={snapshot.subscriptionProfiles ?? []}
                 onUpdateSubscription={(url) => handleUpdateSubscription(url)}
                 onRevealUrl={() => bridge.getSubscriptionUrl()}
                 onImportFile={() => handleImportFile()}
@@ -472,6 +674,24 @@ export function App() {
                 onClear={async () => {
                   await bridge.disconnect();
                   const next = await bridge.clearSubscription();
+                  setSnapshot(next);
+                }}
+                onAddProfile={async (name, url) => {
+                  await bridge.addSubscriptionProfile(name, url);
+                  setSnapshot(await bridge.getSnapshot());
+                }}
+                onActivateProfile={async (id) => {
+                  await bridge.activateSubscriptionProfile(id);
+                  setSnapshot(await bridge.getSnapshot());
+                  pushToast({
+                    id: `${Date.now()}-prof`,
+                    level: 'success',
+                    title: isFa ? 'پروفایل فعال شد' : 'Profile Activated',
+                    message: isFa ? 'اشتراک پروفایل جایگزین شد.' : 'Subscription profile switched.',
+                  });
+                }}
+                onRemoveProfile={async (id) => {
+                  const next = await bridge.removeSubscriptionProfile(id);
                   setSnapshot(next);
                 }}
               />
@@ -559,6 +779,13 @@ export function App() {
                       setSnapshot(next);
                     }}
                     onProbeLatencies={() => bridge.probeLatencies()}
+                    onShareServer={async (id) => {
+                      const server = snapshot.servers.find((s) => s.id === id);
+                      const res = await bridge.getShareLink(id);
+                      if (res.ok && res.uri) {
+                        setQrShare({ uri: res.uri, serverName: server?.remark ?? 'Server' });
+                      }
+                    }}
                   />
                 </div>
               </div>
@@ -581,24 +808,42 @@ export function App() {
             />
           )}
 
-          {activeSection === 'bikinibottom' && (
-            <BikiniBottomWorld
+          {activeSection === 'console' && (
+            <DiagnosticsPanel
               t={t}
+              onRun={async () => {
+                const report = await bridge.runDiagnostics();
+                recordEvent('diagnostics');
+                return report;
+              }}
+            />
+          )}
+
+          {activeSection === 'bikinibottom' && (
+            <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
+              <ProgressPanel t={t} progress={progress ?? defaultProgress()} />
+              <BikiniBottomWorld
+                t={t}
               connectionState={snapshot.connectionState}
               servers={snapshot.servers}
               settings={settings}
               onUpdateSettings={handleUpdateSettings}
               onProbeLatencies={() => bridge.probeLatencies()}
               onNavigateSection={setActiveSection}
-              onNotifyPreset={(msg) =>
-                pushToast({
-                  id: `${Date.now()}-preset`,
-                  level: 'success',
-                  title: t.appName,
-                  message: msg,
-                })
-              }
-            />
+                onNotifyPreset={(msg) =>
+                  pushToast({
+                    id: `${Date.now()}-preset`,
+                    level: 'success',
+                    title: t.appName,
+                    message: msg,
+                  })
+                }
+                onJellyCaught={(score: number) => {
+                  recordEvent('jelly', score);
+                  if (settings.soundEffects) playBubble();
+                }}
+              />
+            </div>
           )}
 
           {activeSection === 'settings' && (
@@ -621,10 +866,51 @@ export function App() {
                 await bridge.installUpdate();
               }}
               onOpenGithubReleases={() => void bridge.openGithubRepo('releases')}
+              miniBarActive={miniBarActive}
+              onToggleMiniBar={() => {
+                setMiniBarActive((v) => {
+                  window.localStorage.setItem('sbt_mini_bar', v ? '0' : '1');
+                  return !v;
+                });
+              }}
             />
+          )}
+          </>
           )}
         </main>
       </div>
+
+      {qrShare && (
+        <QrModal
+          t={t}
+          uri={qrShare.uri}
+          serverRemark={qrShare.serverName}
+          onClose={() => setQrShare(null)}
+        />
+      )}
+
+      {showTour && (
+        <OnboardingTour
+          t={t}
+          onDone={() => {
+            window.localStorage.setItem('sbt_tour_done', '1');
+            setShowTour(false);
+          }}
+        />
+      )}
+
+      {miniBarActive && snapshot && (
+        <MiniBar
+          t={t}
+          snapshot={snapshot}
+          onToggleConnect={() => {
+            void (snapshot.connectionState === 'connected'
+              ? bridge.disconnect()
+              : bridge.connect());
+          }}
+          onExpand={() => setMiniBarActive(false)}
+        />
+      )}
 
       <PasswordModal
         t={t}

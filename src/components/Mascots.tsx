@@ -322,3 +322,45 @@ export const PatrickMascot: React.FC<{ size?: 'sm' | 'md' | 'lg' }> = ({ size = 
     </motion.div>
   );
 };
+
+/** Cozy trio of friends reacting to the connection state (day/night aware). */
+export const FriendMascots: React.FC<{ connectionState: ConnectionState }> = ({
+  connectionState,
+}) => {
+  const connected = connectionState === 'connected';
+  const errored = connectionState === 'error';
+  const friends = [
+    { key: 'patrick', img: patrickMascotImg, label: 'Patrick' },
+    { key: 'sandy', img: sandyTreedomeImg, label: 'Sandy' },
+    { key: 'gary', img: garySnailImg, label: 'Gary' },
+  ];
+  return (
+    <div className="flex items-center gap-2">
+      {friends.map((f, i) => (
+        <motion.div
+          key={f.key}
+          animate={
+            connected
+              ? { y: [0, -5, 0], transition: { duration: 1.6, repeat: Infinity, delay: i * 0.25 } }
+              : { y: 0 }
+          }
+          title={f.label}
+          className="w-11 h-11 rounded-full overflow-hidden border-2"
+          style={{
+            borderColor: connected ? 'var(--accent-yellow)' : 'var(--border-subtle)',
+            filter: errored ? 'grayscale(0.6)' : 'none',
+            opacity: connectionState === 'disconnected' ? 0.7 : 1,
+            boxShadow: connected ? '0 4px 14px rgba(250, 204, 21, 0.3)' : 'none',
+          }}
+        >
+          <img
+            src={f.img}
+            alt={f.label}
+            className="w-full h-full object-cover"
+            draggable={false}
+          />
+        </motion.div>
+      ))}
+    </div>
+  );
+};

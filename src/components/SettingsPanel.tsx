@@ -4,17 +4,22 @@ import {
   Candy,
   ExternalLink,
   ImagePlus,
+  LayoutGrid,
   Moon,
+  Palette,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Star,
   Sun,
   Sunset,
+  Volume2,
   Waves,
   X,
 } from 'lucide-react';
 import type { AppSettings, AppTheme, UpdateStatus } from '../../electron/types';
+import { ThemeBuilder } from './ThemeBuilder';
+import { SplitPanel } from './SplitPanel';
 import type { TranslationKeys } from '../i18n/fa';
 import { BIKINI_BOTTOM_ARTWORK, type BikiniBottomArtworkItem } from './Mascots';
 
@@ -22,11 +27,13 @@ interface SettingsPanelProps {
   t: TranslationKeys;
   settings: AppSettings;
   updateStatus: UpdateStatus;
+  miniBarActive?: boolean;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onPickMascot: (target: 'sponge' | 'crab') => Promise<void>;
   onCheckUpdates: () => Promise<void>;
   onInstallUpdate: () => Promise<void>;
   onOpenGithubReleases: () => void;
+  onToggleMiniBar?: () => void;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -38,6 +45,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onCheckUpdates,
   onInstallUpdate,
   onOpenGithubReleases,
+  miniBarActive,
+  onToggleMiniBar,
 }) => {
   const [tab, setTab] = useState<'general' | 'network' | 'update'>('general');
   const [lightboxItem, setLightboxItem] = useState<{
@@ -275,6 +284,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       ['lagoon', t.themeLagoon, Waves, '#5eead4', '#0f172a'],
                       ['bubblegum', t.themeBubblegum, Candy, '#f472b6', '#0f172a'],
                       ['starlight', t.themeStarlight, Star, '#818cf8', '#ffffff'],
+                      ['custom', t.themeCustom, Palette, '#c77dff', '#ffffff'],
                     ] as Array<
                       [AppTheme, string, typeof Moon, string, string]
                     >
@@ -300,6 +310,140 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Extras: sounds, UI mode, auto refresh/backup, mini bar */}
+            <div
+              className="p-4 rounded-xl border space-y-3"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                {t.settingsModal.uiMode}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void onUpdateSettings({ soundEffects: !settings.soundEffects })}
+                className="w-full rounded-xl border px-3 py-2.5 flex items-center justify-between text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" style={{ color: 'var(--accent-cyan)' }} />
+                  {t.settingsModal.soundEffects}
+                </span>
+                <span
+                  className="px-2.5 py-1 rounded-lg text-[10px]"
+                  style={{
+                    backgroundColor: settings.soundEffects ? 'var(--accent-yellow)' : 'var(--bg-surface)',
+                    color: settings.soundEffects ? '#0f172a' : 'var(--text-muted)',
+                  }}
+                >
+                  {settings.soundEffects ? t.split.on : t.split.off}
+                </span>
+              </button>
+
+              <div className="flex gap-2">
+                {(
+                  [
+                    ['full', t.settingsModal.uiModeFull, LayoutGrid],
+                    ['simple', t.settingsModal.uiModeSimple, Sparkles],
+                  ] as Array<['full' | 'simple', string, typeof LayoutGrid]>
+                ).map(([mode, label, Icon]) => {
+                  const active = settings.uiMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => void onUpdateSettings({ uiMode: mode })}
+                      className="flex-1 py-2 rounded-xl text-xs font-bold cursor-pointer border flex items-center justify-center gap-1.5"
+                      style={{
+                        backgroundColor: active ? 'var(--accent-purple)' : 'var(--bg-input)',
+                        color: active ? '#ffffff' : 'var(--text-primary)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2">
+                <span className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                  <RefreshCw className="w-3.5 h-3.5" style={{ color: 'var(--accent-cyan)' }} />
+                  {t.settingsModal.autoRefresh}
+                </span>
+                <select
+                  value={settings.autoRefreshSubscriptionHours}
+                  onChange={(e) =>
+                    void onUpdateSettings({ autoRefreshSubscriptionHours: Number(e.target.value) })
+                  }
+                  className="rounded-lg border px-2 py-1 text-[11px]"
+                  style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                >
+                  <option value={0}>{t.settingsModal.autoRefreshOff}</option>
+                  <option value={3}>3h</option>
+                  <option value={6}>6h</option>
+                  <option value={12}>12h</option>
+                  <option value={24}>24h</option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void onUpdateSettings({ autoBackupEnabled: !settings.autoBackupEnabled })}
+                className="w-full rounded-xl border px-3 py-2.5 flex items-center justify-between text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                <span>{t.settingsModal.autoBackup}</span>
+                <span
+                  className="px-2.5 py-1 rounded-lg text-[10px]"
+                  style={{
+                    backgroundColor: settings.autoBackupEnabled ? 'var(--accent-yellow)' : 'var(--bg-surface)',
+                    color: settings.autoBackupEnabled ? '#0f172a' : 'var(--text-muted)',
+                  }}
+                >
+                  {settings.autoBackupEnabled ? t.split.on : t.split.off}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleMiniBar?.()}
+                className="w-full rounded-xl border px-3 py-2.5 flex items-center justify-between text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              >
+                <span>{t.settingsModal.miniMode}</span>
+                <span
+                  className="px-2.5 py-1 rounded-lg text-[10px]"
+                  style={{
+                    backgroundColor: miniBarActive ? 'var(--accent-yellow)' : 'var(--bg-surface)',
+                    color: miniBarActive ? '#0f172a' : 'var(--text-muted)',
+                  }}
+                >
+                  {miniBarActive ? t.split.on : t.split.off}
+                </span>
+              </button>
+            </div>
+
+            {/* Custom theme builder */}
+            <ThemeBuilder
+              t={t}
+              value={settings.customTheme}
+              onSave={(colors) => {
+                void onUpdateSettings({ customTheme: colors, theme: 'custom' });
+              }}
+            />
+
+            {/* Smart split tunneling */}
+            <SplitPanel
+              t={t}
+              socksPort={settings.socksPort}
+              httpPort={settings.httpPort}
+              enableSystemProxy={settings.enableSystemProxy}
+              bypassLan={settings.bypassLan}
+              onUpdateSettings={onUpdateSettings}
+            />
 
             {/* Custom Mascot Image Upload */}
             <div
