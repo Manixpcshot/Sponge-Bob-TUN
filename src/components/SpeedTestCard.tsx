@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
-import { Gauge, Zap } from 'lucide-react';
-import type { SpeedTestResult } from '../../electron/types';
+import { Award, Gauge, History, Zap } from 'lucide-react';
+import type { SpeedTestRecord, SpeedTestResult } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
 
 interface SpeedTestCardProps {
   t: TranslationKeys;
   connected: boolean;
+  history?: SpeedTestRecord[];
   onRun: () => Promise<SpeedTestResult>;
 }
 
-export const SpeedTestCard: React.FC<SpeedTestCardProps> = ({ t, connected, onRun }) => {
+export const SpeedTestCard: React.FC<SpeedTestCardProps> = ({ t, connected, history = [], onRun }) => {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<SpeedTestResult | null>(null);
+
+  const best = history.reduce((m, r) => Math.max(m, r.mbps), 0);
+  const recent = history.slice(0, 5);
 
   const run = async () => {
     if (running) return;
@@ -65,6 +69,35 @@ export const SpeedTestCard: React.FC<SpeedTestCardProps> = ({ t, connected, onRu
           )}
         </div>
       </div>
+
+      {/* Best + recent history */}
+      {(best > 0 || recent.length > 0) && (
+        <div className="mt-3 pt-3 border-t space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+          {best > 0 && (
+            <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: 'var(--accent-yellow)' }}>
+              <Award className="w-3 h-3" />
+              {t.speed.best}: <span className="font-mono">{best.toFixed(1)}</span> Mbps
+            </div>
+          )}
+          {recent.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <History className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
+              <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                {t.speed.recent}:
+              </span>
+              {recent.map((r) => (
+                <span
+                  key={r.at}
+                  className="text-[10px] font-mono px-1.5 py-0.5 rounded-lg"
+                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                >
+                  {r.mbps.toFixed(1)}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

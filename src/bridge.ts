@@ -291,6 +291,10 @@ function createPreviewBridge(): SpongeTunBridge {
     missionsDate: new Date().toISOString().slice(0, 10),
     missionsDone: ['visit-world'],
     trafficHistory: [],
+    speedHistory: [
+      { at: Date.now() - 3600_000, mbps: 84.6 },
+      { at: Date.now() - 7200_000, mbps: 71.2 },
+    ],
     lastBackupAt: 0,
   };
 

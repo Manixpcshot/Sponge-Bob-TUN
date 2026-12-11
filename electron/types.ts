@@ -217,6 +217,11 @@ export interface TrafficDayPoint {
   downloadBytes: number;
 }
 
+export interface SpeedTestRecord {
+  at: number; // epoch millis
+  mbps: number;
+}
+
 export interface ProgressData {
   bestJellyScore: number;
   totalJellyCatches: number;
@@ -224,6 +229,7 @@ export interface ProgressData {
   missionsDate: string; // YYYY-MM-DD
   missionsDone: string[];
   trafficHistory: TrafficDayPoint[];
+  speedHistory: SpeedTestRecord[]; // newest first, capped at 20
   lastBackupAt: number;
 }
 

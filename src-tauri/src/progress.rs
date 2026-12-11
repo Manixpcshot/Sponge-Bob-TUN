@@ -92,6 +92,7 @@ impl ProgressStore {
         g.achievements = incoming.achievements;
         g.missions_date = incoming.missions_date;
         g.missions_done = incoming.missions_done;
+        g.speed_history = incoming.speed_history;
         if let Ok(json) = serde_json::to_string_pretty(&*g) {
             let _ = fs::write(&self.path, json);
         }

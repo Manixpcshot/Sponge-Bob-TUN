@@ -102,8 +102,15 @@ export function defaultProgress(): ProgressData {
     missionsDate: todayString(),
     missionsDone: [],
     trafficHistory: [],
+    speedHistory: [],
     lastBackupAt: 0,
   };
+}
+
+/** Appends a speed-test result (newest first, capped at 20 entries). */
+export function recordSpeedTest(progress: ProgressData, mbps: number, at: number): ProgressData {
+  const history = [{ at, mbps }, ...(progress.speedHistory ?? [])].slice(0, 20);
+  return { ...progress, speedHistory: history };
 }
 
 export function earnAchievements(progress: ProgressData, ids: string[]): ProgressData {
