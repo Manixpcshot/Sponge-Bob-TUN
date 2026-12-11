@@ -48,24 +48,67 @@ async function fetchJson(url) {
   if (process.env.GITHUB_TOKEN) {
     headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
   }
-  const res = await fetch(url, { headers });
-  if (!res.ok) {
-    throw new Error(`GitHub API failed (${res.status}) for ${url}`);
-  }
-  return res.json();
+  return retry(async () => {
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      throw new Error(`GitHub API failed (${res.status}) for ${url}`);
+    }
+    return res.json();
+  }, `API ${url}`);
 }
 
-async function downloadFile(url, destPath) {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Sponge-Bob-TUN-Builder/1.0' },
-    redirect: 'follow',
-  });
-  if (!res.ok) {
-    throw new Error(`Download failed (${res.status}) for ${url}`);
+async function downloadFile(url, destPath, expectedSize = 0) {
+  return retry(async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Sponge-Bob-TUN-Builder/1.0' },
+      redirect: 'follow',
+    });
+    if (!res.ok) {
+      throw new Error(`Download failed (${res.status}) for ${url}`);
+    }
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (expectedSize > 0 && buffer.length !== expectedSize) {
+      throw new Error(
+        `Truncated download for ${url}: expected ${expectedSize} bytes, got ${buffer.length}`,
+      );
+    }
+    fs.writeFileSync(destPath, buffer);
+    return buffer;
+  }, `download ${url}`);
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Retry transient network failures (CDN hiccups, resets, 5xx) with backoff. */
+async function retry(fn, label, attempts = 3, baseDelayMs = 2500) {
+  let lastErr;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const retryable =
+        /Download failed \(5\d\d\)|Truncated download|terminated|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network|socket|UND_ERR/i.test(
+          String(err && err.message),
+        ) || attempt < attempts;
+      if (!retryable || attempt === attempts) break;
+      const delay = baseDelayMs * attempt;
+      console.warn(`[xray:download] ${label} failed (attempt ${attempt}/${attempts}): ${err.message}`);
+      console.warn(`[xray:download] retrying in ${delay}ms...`);
+      await sleep(delay);
+    }
   }
-  const buffer = Buffer.from(await res.arrayBuffer());
-  fs.writeFileSync(destPath, buffer);
-  return buffer;
+  throw lastErr;
+}
+
+function writeStepSummary(text) {
+  const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath) return;
+  try {
+    fs.appendFileSync(summaryPath, `### xray:download\n\n${text}\n`);
+  } catch {
+    // best-effort diagnostics only
+  }
 }
 
 function extractZip(zipPath, targetDir) {
@@ -111,8 +154,8 @@ async function main() {
   const zipPath = path.join(tmpDir, assetName);
 
   try {
-    console.log(`[xray:download] Downloading ${asset.name} (${release.tag_name})...`);
-    const buf = await downloadFile(asset.browser_download_url, zipPath);
+    console.log(`[xray:download] Downloading ${asset.name} (${release.tag_name}, ${asset.size} bytes)...`);
+    const buf = await downloadFile(asset.browser_download_url, zipPath, asset.size);
 
     if (dgstAsset) {
       const dgstRes = await fetch(dgstAsset.browser_download_url, {
@@ -125,9 +168,15 @@ async function main() {
           const expected = sha256Match[1].toLowerCase();
           const actual = crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
           if (actual !== expected) {
-            throw new Error(`SHA-256 mismatch for ${assetName}: expected ${expected}, got ${actual}`);
+            throw new Error(
+              `SHA-256 mismatch for ${assetName}: expected ${expected}, got ${actual} (dgst head: ${dgstText.slice(0, 200).replace(/\n/g, ' | ')})`,
+            );
           }
           console.log(`[xray:download] SHA-256 verified: ${actual}`);
+        } else {
+          console.warn(
+            `[xray:download] No SHA-256 line in dgst (head: ${dgstText.slice(0, 200).replace(/\n/g, ' | ')}) — skipping verification`,
+          );
         }
       }
     }
@@ -148,6 +197,9 @@ async function main() {
       JSON.stringify({ version: release.tag_name, asset: assetName }, null, 2),
     );
     console.log(`[xray:download] Ready at ${binPath} (${release.tag_name})`);
+    writeStepSummary(
+      `✅ Xray core \`${release.tag_name}\` → \`${binName}\` (${assetName}, ${(buf.length / 1048576).toFixed(1)} MB)`,
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -155,5 +207,6 @@ async function main() {
 
 main().catch((err) => {
   console.error('[xray:download] Error:', err.message);
+  writeStepSummary(`❌ \`download-xray.mjs\` failed: **${err.message}**`);
   process.exit(1);
 });
