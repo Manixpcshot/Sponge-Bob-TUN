@@ -38,10 +38,22 @@ jobs:
             $a = $rel.assets | Where-Object { $_.name -eq 'Xray-windows-64.zip' }
             Write-Host "asset id=$($a.id) size=$($a.size) state=$($a.state)"
             Write-Host "asset url: $($a.browser_download_url)"
-            try {
-              $r = Invoke-WebRequest -Uri $a.browser_download_url -Method Head -UserAgent 'debug' -MaximumRedirection 5 -SkipHttpErrorCheck
-              Write-Host "HEAD status: $($r.StatusCode) len=$($r.Headers['Content-Length'])"
-            } catch { Write-Host "HEAD failed: $_" }
+            $zipPath = Join-Path $env:RUNNER_TEMP 'Xray-windows-64.zip'
+            Invoke-WebRequest -Uri $a.browser_download_url -OutFile $zipPath -UserAgent 'debug'
+            $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
+            Write-Host "::notice title=debug-xray::downloaded size=$((Get-Item $zipPath).Length) sha256=$actual"
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+            foreach ($e in $zip.Entries) {
+              Write-Host "::notice title=zip-entry::$($e.FullName) | len=$($e.Length)"
+            }
+            $zip.Dispose()
+            $dest = Join-Path $env:RUNNER_TEMP 'xray-extract-test'
+            if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+            Expand-Archive -Path $zipPath -DestinationPath $dest -Force
+            Get-ChildItem -Recurse $dest | ForEach-Object {
+              Write-Host "::notice title=extracted::$($_.FullName.Replace($dest,'')) | len=$($_.Length)"
+            }
             exit 1
           }
 
