@@ -4,7 +4,11 @@ import type {
   AppSnapshot,
   AppToast,
   ConnectionMode,
+  DiagnosticsReport,
+  ProgressData,
   SafeLogEntry,
+  ShareLinkResult,
+  SpeedTestResult,
   SubscriptionImportResult,
   UpdateStatus,
   WindowControlsState,
@@ -44,6 +48,27 @@ const api = {
 
   getLogs: (): Promise<SafeLogEntry[]> => ipcRenderer.invoke('logs:get'),
   clearLogs: (): Promise<void> => ipcRenderer.invoke('logs:clear'),
+
+  getProgress: (): Promise<ProgressData> => ipcRenderer.invoke('progress:get'),
+  saveProgress: (progress: ProgressData): Promise<void> =>
+    ipcRenderer.invoke('progress:save', progress),
+  speedTest: (): Promise<SpeedTestResult> => ipcRenderer.invoke('vpn:speed-test'),
+  getShareLink: (serverId: string): Promise<ShareLinkResult> =>
+    ipcRenderer.invoke('server:share-link', serverId),
+  runDiagnostics: (): Promise<DiagnosticsReport> => ipcRenderer.invoke('app:diagnostics'),
+  addSubscriptionProfile: (
+    name: string,
+    url: string,
+    password?: string,
+  ): Promise<SubscriptionImportResult> =>
+    ipcRenderer.invoke('sub:add-profile', { name, url, password }),
+  activateSubscriptionProfile: (
+    profileId: string,
+    password?: string,
+  ): Promise<SubscriptionImportResult> =>
+    ipcRenderer.invoke('sub:activate-profile', { profileId, password }),
+  removeSubscriptionProfile: (profileId: string): Promise<AppSnapshot> =>
+    ipcRenderer.invoke('sub:remove-profile', profileId),
 
   checkUpdates: (): Promise<UpdateStatus> => ipcRenderer.invoke('updater:check'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('updater:install'),
