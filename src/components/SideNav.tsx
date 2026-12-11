@@ -25,7 +25,9 @@ import {
   friendsJellyfishingImg,
   jellyfishFieldsImg,
   krustyKrabImg,
+  pineappleDayImg,
   pineappleHouseImg,
+  spongeConnectedImg,
   squidwardMascotImg,
 } from './Mascots';
 
@@ -166,7 +168,12 @@ export const SideNav: React.FC<SideNavProps> = ({
   const scenePreview = (() => {
     switch (activeSection) {
       case 'connection':
-        return { img: pineappleHouseImg, caption: t.gallery.pineappleTitle };
+        return isConnected
+          ? { img: spongeConnectedImg, caption: t.gallery.spongeConnectedTitle }
+          : {
+              img: isDay ? pineappleDayImg : pineappleHouseImg,
+              caption: isDay ? t.gallery.pineappleDayTitle : t.gallery.pineappleTitle,
+            };
       case 'configs':
         return { img: krustyKrabImg, caption: t.gallery.krustyTitle };
       case 'console':

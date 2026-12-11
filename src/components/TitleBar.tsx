@@ -72,18 +72,23 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* Left side: Brand + Quick Action Pills */}
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         <div data-tauri-drag-region className="flex items-center gap-2 cursor-default">
-          <img
+          <div
             data-tauri-drag-region
-            src={appIconImg}
-            alt="Sponge bob tun"
-            className="w-7 h-7 rounded-lg shadow-md"
-            draggable={false}
-          />
+            className="w-[30px] h-[30px] rounded-[9px] p-[1.5px] shadow-md shrink-0"
+            style={{ background: 'var(--brand-gradient)' }}
+          >
+            <img
+              data-tauri-drag-region
+              src={appIconImg}
+              alt="Sponge bob tun"
+              className="w-full h-full rounded-[7px]"
+              draggable={false}
+            />
+          </div>
           <div data-tauri-drag-region className="flex items-baseline gap-2 truncate">
             <span
               data-tauri-drag-region
-              className="font-extrabold text-sm tracking-tight"
-              style={{ color: 'var(--accent-yellow)' }}
+              className="brand-wordmark font-extrabold text-sm tracking-[0.12em] uppercase"
             >
               {t.appName}
             </span>

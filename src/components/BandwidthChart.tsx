@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react';
+import { motion } from 'framer-motion';
 import { Activity, ArrowDown, ArrowUp, TrendingUp } from 'lucide-react';
 import type { BandwidthPoint, ConnectionState, TrafficStatsSnapshot } from '../../electron/types';
 import { formatBytes, formatSpeed } from '../i18n';
 import type { TranslationKeys } from '../i18n/fa';
+import { jellyfishStreamImg } from './Mascots';
 
 interface BandwidthChartProps {
   t: TranslationKeys;
@@ -34,7 +36,7 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
   const height = 210;
   const padY = 14;
 
-  const { downLine, downArea, upLine, upArea } = useMemo(() => {
+  const { downLine, downArea, upLine, upArea, lastDownPt, lastUpPt } = useMemo(() => {
     const raw: BandwidthPoint[] =
       traffic.history.length >= 2
         ? traffic.history
@@ -67,6 +69,8 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
       downArea: dPath ? `${dPath} L ${width},${height} L 0,${height} Z` : '',
       upLine: uPath,
       upArea: uPath ? `${uPath} L ${width},${height} L 0,${height} Z` : '',
+      lastDownPt: dPts[dPts.length - 1] ?? null,
+      lastUpPt: uPts[uPts.length - 1] ?? null,
     };
   }, [traffic.history]);
 
@@ -74,7 +78,7 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
 
   return (
     <section
-      className="flex-1 min-h-0 rounded-2xl p-5 border backdrop-blur-xl flex flex-col justify-between gap-4 overflow-hidden"
+      className="flex-1 min-h-[250px] rounded-2xl p-5 border backdrop-blur-xl flex flex-col justify-between gap-4 overflow-hidden"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -127,23 +131,33 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
         </div>
       </div>
 
-      {/* Live SVG Area Chart */}
+      {/* Live SVG Area Chart with subtle Bikini Bottom jellyfish stream backdrop */}
       <div
-        className="relative flex-1 min-h-[150px] rounded-2xl overflow-hidden border px-1 pt-2 flex items-end"
+        className="relative flex-1 min-h-[140px] rounded-2xl overflow-hidden border px-1 pt-2 flex items-end"
         style={{
           backgroundColor: 'var(--bg-input)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="w-full h-full block">
+        <img
+          src={jellyfishStreamImg}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 w-full h-full object-cover transition-opacity duration-700"
+          style={{
+            opacity: connectionState === 'connected' ? 0.22 : 0.11,
+          }}
+        />
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="relative z-10 w-full h-full block">
           <defs>
             <linearGradient id="downFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#A855F7" stopOpacity="0.52" />
-              <stop offset="100%" stopColor="#A855F7" stopOpacity="0.02" />
+              <stop offset="0%" stopColor="#A855F7" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#A855F7" stopOpacity="0.03" />
             </linearGradient>
             <linearGradient id="upFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#FACC15" stopOpacity="0.42" />
-              <stop offset="100%" stopColor="#FACC15" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="#FACC15" stopOpacity="0.45" />
+              <stop offset="100%" stopColor="#FACC15" stopOpacity="0.02" />
             </linearGradient>
           </defs>
 
@@ -154,7 +168,7 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
               x2={width}
               y1={height * ratio}
               y2={height * ratio}
-              stroke="rgba(255,255,255,0.06)"
+              stroke="rgba(255,255,255,0.08)"
               strokeDasharray="4 4"
             />
           ))}
@@ -162,17 +176,42 @@ export const BandwidthChart: React.FC<BandwidthChartProps> = ({
           {downArea && <path d={downArea} fill="url(#downFill)" />}
           {upArea && <path d={upArea} fill="url(#upFill)" />}
           {downLine && (
-            <path d={downLine} fill="none" stroke="#C084FC" strokeWidth="2.6" strokeLinecap="round" />
+            <path d={downLine} fill="none" stroke="#C084FC" strokeWidth="2.8" strokeLinecap="round" />
           )}
           {upLine && (
-            <path d={upLine} fill="none" stroke="#FACC15" strokeWidth="2.2" strokeLinecap="round" />
+            <path d={upLine} fill="none" stroke="#FACC15" strokeWidth="2.4" strokeLinecap="round" />
           )}
         </svg>
 
+        {connectionState === 'connected' && lastDownPt && (
+          <motion.div
+            className="pointer-events-none absolute z-10 w-3 h-3 rounded-full -translate-x-1/2 -translate-y-1/2 shadow-[0_0_12px_#C084FC]"
+            style={{
+              left: `calc(${((lastDownPt.x / width) * 100).toFixed(2)}% - 4px)`,
+              top: `${((lastDownPt.y / height) * 100).toFixed(2)}%`,
+              backgroundColor: '#C084FC',
+            }}
+            animate={{ scale: [0.85, 1.4, 0.85], opacity: [1, 0.55, 1] }}
+            transition={{ duration: 1.4, repeat: Infinity }}
+          />
+        )}
+        {connectionState === 'connected' && lastUpPt && (
+          <motion.div
+            className="pointer-events-none absolute z-10 w-2.5 h-2.5 rounded-full -translate-x-1/2 -translate-y-1/2 shadow-[0_0_10px_#FACC15]"
+            style={{
+              left: `calc(${((lastUpPt.x / width) * 100).toFixed(2)}% - 4px)`,
+              top: `${((lastUpPt.y / height) * 100).toFixed(2)}%`,
+              backgroundColor: '#FACC15',
+            }}
+            animate={{ scale: [0.85, 1.4, 0.85], opacity: [1, 0.55, 1] }}
+            transition={{ duration: 1.4, repeat: Infinity, delay: 0.4 }}
+          />
+        )}
+
         {connectionState !== 'connected' && traffic.history.length === 0 && (
           <div
-            className="absolute inset-0 flex items-center justify-center text-xs sm:text-sm font-medium pointer-events-none px-4 text-center"
-            style={{ color: 'var(--text-muted)' }}
+            className="absolute inset-0 z-20 flex items-center justify-center text-xs sm:text-sm font-semibold pointer-events-none px-4 text-center drop-shadow"
+            style={{ color: 'var(--text-secondary)' }}
           >
             {t.bandwidth.waiting}
           </div>

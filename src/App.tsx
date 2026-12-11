@@ -288,8 +288,8 @@ export function App() {
       await handleImportFile(password);
     } else if (action.type === 'drop') {
       const res = await bridge.importRawPayload(action.base64Bytes, true, password);
-      if (res.invalidPassword) {
-        setPasswordModal((p) => ({ ...p, wrongPassword: true }));
+      if (res.needsPassword || res.invalidPassword) {
+        setPasswordModal((p) => ({ ...p, wrongPassword: Boolean(res.invalidPassword) }));
         return;
       }
       if (res.ok) {
@@ -303,6 +303,14 @@ export function App() {
             ? `${res.serverCount ?? 0} سرور اضافه شد.`
             : `Imported ${res.serverCount ?? 0} server(s).`,
         });
+      } else if (res.error) {
+        setPasswordModal((p) => ({ ...p, open: false, pendingAction: null }));
+        pushToast({
+          id: `${Date.now()}-dropfail`,
+          level: 'error',
+          title: t.connection.error,
+          message: res.error,
+        });
       }
     } else if (action.type === 'export') {
       setPasswordModal((p) => ({ ...p, open: false, pendingAction: null }));
@@ -315,6 +323,15 @@ export function App() {
           message: isFa
             ? 'کانفیگ‌ها با موفقیت ذخیره شدند.'
             : 'Servers exported cleanly.',
+        });
+      } else if (!out.canceled) {
+        pushToast({
+          id: `${Date.now()}-expfail`,
+          level: 'error',
+          title: t.connection.error,
+          message: isFa
+            ? 'ذخیره فایل .npvs ناموفق بود.'
+            : 'Could not save the .npvs file.',
         });
       }
     }
@@ -399,7 +416,7 @@ export function App() {
 
         <main className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-4 overflow-hidden">
           {activeSection === 'connection' && (
-            <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
               <ConnectionHero
                 t={t}
                 isFa={isFa}
@@ -419,6 +436,7 @@ export function App() {
                   await bridge.disconnect();
                 }}
                 onGoToConfigs={() => setActiveSection('configs')}
+                onOpenWorld={() => setActiveSection('bikinibottom')}
               />
 
               <BandwidthChart
