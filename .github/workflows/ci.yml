@@ -14,55 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  debug-tauri-nsis:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      - run: npm run build:renderer
-      - name: Env diagnostics
-        shell: pwsh
-        run: |
-          $mk = Get-Command makensis -ErrorAction SilentlyContinue
-          $tc = Test-Path (Join-Path $env:LOCALAPPDATA 'tauri')
-          Write-Host "::notice title=env::makensis=$(if($mk){$mk.Source}else{'NOT-IN-PATH'}) | tauri-cache=$tc"
-          $info = (npx tauri info 2>&1 | Out-String)
-          $info = ($info -replace "\x1b\[[0-9;?]*[a-zA-Z]", "") -replace "\r?\n", " ||| "
-          Write-Host "::notice title=tauri-info::$($info.Substring(0, [Math]::Min(1200, $info.Length)))"
-      - name: cargo build --release (isolate compile)
-        shell: pwsh
-        run: |
-          cargo build --manifest-path src-tauri/Cargo.toml --release
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=cargo::cargo build --release failed $LASTEXITCODE"; exit $LASTEXITCODE }
-      - name: npx tauri build --bundles nsis (capture tail)
-        shell: pwsh
-        run: |
-          $out = & npx tauri build --bundles nsis --ci --verbose 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          $out = $out -replace "\x1b\[[0-9;?]*[a-zA-Z]", ""
-          $lines = @($out -split "\r?\n" | Where-Object { $_ -ne "" })
-          Write-Host "::notice title=outstats::exit=$code lines=$($lines.Count)"
-          if ($code -ne 0) {
-            $tail = ($lines | Select-Object -Last 40) -join " ||| "
-            $head = ($lines | Select-Object -First 15) -join " ||| "
-            foreach ($part in @("HEAD: $head", "TAIL: $tail")) {
-              for ($i = 0; $i -lt $part.Length; $i += 3500) {
-                Write-Host "::error title=tauri-out::$($part.Substring($i, [Math]::Min(3500, $part.Length - $i)))"
-              }
-            }
-            exit $code
-          }
-
   verify-node-ui:
     runs-on: ubuntu-latest
     steps:
