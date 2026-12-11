@@ -27,6 +27,7 @@ import {
   jellyfishFieldsImg,
   krabbyPattyImg,
   krustyKrabImg,
+  pineappleDayImg,
   pineappleHouseImg,
   planktonChumbucketImg,
   sandyTreedomeImg,
@@ -717,7 +718,7 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
                   {
                     key: 'pineapple',
                     section: 'connection' as AppSection,
-                    img: pineappleHouseImg,
+                    img: isDay ? pineappleDayImg : pineappleHouseImg,
                     title: t.world.housePineapple,
                     desc: t.world.housePineappleDesc,
                   },

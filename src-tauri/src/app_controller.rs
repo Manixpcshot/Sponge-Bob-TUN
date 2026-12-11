@@ -345,6 +345,10 @@ impl AppController {
                 "هیچ سروری در فهرست موجود نیست. ابتدا اشتراک یا فایل npvs را وارد کنید.",
                 "No servers available. Import a subscription URL or .npvs file first.",
             )),
+            "NO_HEALTHY_SERVER" => Some((
+                "هیچ سرور سالمی برای اتصال یا سوئیچ خودکار باقی نمانده است.",
+                "No healthy server left to connect or auto-switch to.",
+            )),
             _ => None,
         };
         if let Some((fa, en)) = mapped {
@@ -765,7 +769,13 @@ impl AppController {
 
         if server_count == 0 {
             let msg = self.localize_error("NO_SERVERS");
-            self.state.lock().unwrap().error_message = Some(msg.clone());
+            {
+                let mut g = self.state.lock().unwrap();
+                g.connection_state = ConnectionState::Error;
+                g.active_server_id = None;
+                g.connected_since = None;
+                g.error_message = Some(msg.clone());
+            }
             self.emit_snapshot();
             return ConnectResult {
                 ok: false,
@@ -814,9 +824,13 @@ impl AppController {
 
         let Some(srv) = target else {
             let msg = self.localize_error("NO_SERVERS");
-            let mut g = self.state.lock().unwrap();
-            g.connection_state = ConnectionState::Error;
-            g.error_message = Some(msg.clone());
+            {
+                let mut g = self.state.lock().unwrap();
+                g.connection_state = ConnectionState::Error;
+                g.active_server_id = None;
+                g.connected_since = None;
+                g.error_message = Some(msg.clone());
+            }
             self.emit_snapshot();
             return ConnectResult {
                 ok: false,
@@ -1065,6 +1079,19 @@ impl AppController {
         };
 
         let Some(srv) = next_srv else {
+            // No healthy fallback candidate left: tear the dead tunnel down and surface
+            // a proper error instead of staying stuck in "Reconnecting" forever.
+            self.xray.stop();
+            let _ = self.system_proxy.disable_and_restore();
+            let msg = self.localize_error("NO_HEALTHY_SERVER");
+            {
+                let mut g = self.state.lock().unwrap();
+                g.connection_state = ConnectionState::Error;
+                g.active_server_id = None;
+                g.connected_since = None;
+                g.error_message = Some(msg);
+            }
+            self.emit_snapshot();
             return false;
         };
 
@@ -1081,6 +1108,17 @@ impl AppController {
             }
             Err(e) => {
                 self.logger.error(&format!("Smart fallback failed: {}", e));
+                self.xray.stop();
+                let _ = self.system_proxy.disable_and_restore();
+                let msg = self.localize_error(&e);
+                {
+                    let mut g = self.state.lock().unwrap();
+                    g.connection_state = ConnectionState::Error;
+                    g.active_server_id = None;
+                    g.connected_since = None;
+                    g.error_message = Some(msg);
+                }
+                self.emit_snapshot();
                 false
             }
         }

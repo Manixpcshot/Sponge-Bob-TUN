@@ -51,7 +51,9 @@ impl TauriControllerEvents {
             return;
         };
 
-        let icon_bytes = if has_quota_alert {
+        // Keep in sync with electron/main.ts getTrayIcon(): the alert icon is only for
+        // a quota warning while NOT connected — an active tunnel keeps the connected icon.
+        let icon_bytes = if has_quota_alert && *state != ConnectionState::Connected {
             TRAY_ALERT_PNG
         } else if *state == ConnectionState::Connected {
             TRAY_CONNECTED_PNG
@@ -70,7 +72,12 @@ impl TauriControllerEvents {
             }
             _ => "Sponge bob tun — باب اسفنجی",
         };
-        let _ = tray.set_tooltip(Some(tooltip));
+        let tooltip = if has_quota_alert {
+            format!("{} • Quota Alert!", tooltip)
+        } else {
+            tooltip.to_string()
+        };
+        let _ = tray.set_tooltip(Some(tooltip.as_str()));
     }
 }
 

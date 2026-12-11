@@ -120,14 +120,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         return t.gallery.skyTitle;
       case 'dayPanorama':
         return t.gallery.dayPanoramaTitle;
+      case 'pineappleDay':
+        return t.gallery.pineappleDayTitle;
       case 'jellyfish':
         return t.gallery.jellyfishTitle;
+      case 'jellyfishStream':
+        return t.gallery.jellyfishStreamTitle;
       case 'friends':
         return t.gallery.friendsTitle;
       case 'krabbyPatty':
         return t.gallery.krabbyPattyTitle;
       case 'sponge':
         return t.gallery.spongeTitle;
+      case 'spongeConnected':
+        return t.gallery.spongeConnectedTitle;
       case 'pineapple':
         return t.gallery.pineappleTitle;
       case 'squidward':

@@ -24,7 +24,7 @@ describe('UI Components SSR Verification', () => {
           language={lang}
           theme="obsidian"
           windowState={{ isMaximized: false, isFullScreen: false }}
-          updateStatus={{ stage: 'up-to-date', currentVersion: '1.3.1' }}
+          updateStatus={{ stage: 'up-to-date', currentVersion: '1.4.0' }}
           onToggleTheme={() => {}}
           onToggleLanguage={() => {}}
           onOpenSettings={() => {}}
@@ -66,7 +66,7 @@ describe('UI Components SSR Verification', () => {
             history: [],
           }}
           settings={DEFAULT_SETTINGS}
-          updateStatus={{ stage: 'up-to-date', currentVersion: '1.3.1' }}
+          updateStatus={{ stage: 'up-to-date', currentVersion: '1.4.0' }}
           xrayAvailable={true}
           xrayVersion="v26.11.9"
           logErrorCount={0}
@@ -159,7 +159,7 @@ describe('UI Components SSR Verification', () => {
     }
   });
 
-  it('renders dedicated ConsolePanel, ConnectionHero, BandwidthChart, and full 11-item Bikini Bottom Gallery', () => {
+  it('renders dedicated ConsolePanel, ConnectionHero, BandwidthChart, and full 18-item Bikini Bottom Gallery', () => {
     const t = getTranslations('fa');
 
     const consoleHtml = renderToStaticMarkup(
@@ -199,7 +199,30 @@ describe('UI Components SSR Verification', () => {
       />,
     );
     expect(heroHtml).toContain(t.connection.addFirstConfigBtn);
-    expect(heroHtml).toContain('SOCKS5 127.0.0.1:10808');
+    expect(heroHtml).toContain('127.0.0.1:10808');
+    expect(heroHtml).toContain('data-testid="center-connect-orb"');
+    expect(heroHtml).toContain('data-testid="main-connect-btn"');
+
+    const connectedHeroHtml = renderToStaticMarkup(
+      <ConnectionHero
+        t={t}
+        isFa={true}
+        connectionState="connected"
+        connectionMode="auto"
+        activeServer={null}
+        selectedServer={null}
+        hasServers={true}
+        settings={{ ...DEFAULT_SETTINGS, theme: 'bikinibottom' }}
+        connectedSince={Date.now() - 5000}
+        errorMessage={null}
+        xrayAvailable={true}
+        onConnect={async () => {}}
+        onDisconnect={async () => {}}
+        onGoToConfigs={() => {}}
+      />,
+    );
+    expect(connectedHeroHtml).toContain('sponge-connected.webp');
+    expect(connectedHeroHtml).toContain('friends-jellyfishing.webp');
 
     const bwHtml = renderToStaticMarkup(
       <BandwidthChart
@@ -219,12 +242,13 @@ describe('UI Components SSR Verification', () => {
     );
     expect(bwHtml).toContain(t.bandwidth.peakDown);
     expect(bwHtml).toContain(t.bandwidth.peakUp);
+    expect(bwHtml).toContain('jellyfish-stream.webp');
 
     const settingsHtml = renderToStaticMarkup(
       <SettingsPanel
         t={t}
         settings={DEFAULT_SETTINGS}
-        updateStatus={{ stage: 'up-to-date', currentVersion: '1.3.1' }}
+        updateStatus={{ stage: 'up-to-date', currentVersion: '1.4.0' }}
         onUpdateSettings={async () => {}}
         onPickMascot={async () => {}}
         onCheckUpdates={async () => {}}
@@ -234,11 +258,16 @@ describe('UI Components SSR Verification', () => {
     );
     expect(settingsHtml).toContain(t.gallery.skyTitle);
     expect(settingsHtml).toContain(t.gallery.dayPanoramaTitle);
+    expect(settingsHtml).toContain(t.gallery.pineappleDayTitle);
     expect(settingsHtml).toContain(t.gallery.jellyfishTitle);
+    expect(settingsHtml).toContain(t.gallery.jellyfishStreamTitle);
     expect(settingsHtml).toContain(t.gallery.friendsTitle);
     expect(settingsHtml).toContain(t.gallery.krabbyPattyTitle);
+    expect(settingsHtml).toContain(t.gallery.spongeTitle);
+    expect(settingsHtml).toContain(t.gallery.spongeConnectedTitle);
     expect(settingsHtml).toContain(t.gallery.pineappleTitle);
     expect(settingsHtml).toContain(t.gallery.squidwardTitle);
+    expect(settingsHtml).toContain(t.gallery.crabTitle);
     expect(settingsHtml).toContain(t.gallery.krustyTitle);
     expect(settingsHtml).toContain(t.gallery.patrickTitle);
     expect(settingsHtml).toContain(t.gallery.garyTitle);

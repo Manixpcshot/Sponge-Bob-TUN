@@ -1,9 +1,11 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { ConnectionState } from '../../electron/types';
 import spongeDefaultImg from '@/assets/sponge-mascot.webp';
+import spongeConnectedImg from '@/assets/sponge-connected.webp';
 import crabDefaultImg from '@/assets/crab-mascot.webp';
 import pineappleHouseImg from '@/assets/pineapple-house.webp';
+import pineappleDayImg from '@/assets/pineapple-day.webp';
 import squidwardMascotImg from '@/assets/squidward-mascot.webp';
 import krustyKrabImg from '@/assets/krusty-krab.webp';
 import patrickMascotImg from '@/assets/patrick-mascot.webp';
@@ -11,6 +13,7 @@ import bikiniBottomSceneImg from '@/assets/bikini-bottom-scene.webp';
 import bikiniBottomDayImg from '@/assets/bikini-bottom-day.webp';
 import spongebobSkyImg from '@/assets/spongebob-sky.webp';
 import jellyfishFieldsImg from '@/assets/jellyfish-fields.webp';
+import jellyfishStreamImg from '@/assets/jellyfish-stream.webp';
 import krabbyPattyImg from '@/assets/krabby-patty.webp';
 import garySnailImg from '@/assets/gary-snail.webp';
 import sandyTreedomeImg from '@/assets/sandy-treedome.webp';
@@ -19,8 +22,10 @@ import friendsJellyfishingImg from '@/assets/friends-jellyfishing.webp';
 
 export {
   spongeDefaultImg,
+  spongeConnectedImg,
   crabDefaultImg,
   pineappleHouseImg,
+  pineappleDayImg,
   squidwardMascotImg,
   krustyKrabImg,
   patrickMascotImg,
@@ -28,6 +33,7 @@ export {
   bikiniBottomDayImg,
   spongebobSkyImg,
   jellyfishFieldsImg,
+  jellyfishStreamImg,
   krabbyPattyImg,
   garySnailImg,
   sandyTreedomeImg,
@@ -39,10 +45,13 @@ export interface BikiniBottomArtworkItem {
   id:
     | 'sky'
     | 'dayPanorama'
+    | 'pineappleDay'
     | 'jellyfish'
+    | 'jellyfishStream'
     | 'friends'
     | 'krabbyPatty'
     | 'sponge'
+    | 'spongeConnected'
     | 'pineapple'
     | 'squidward'
     | 'crab'
@@ -58,11 +67,14 @@ export interface BikiniBottomArtworkItem {
 export const BIKINI_BOTTOM_ARTWORK: BikiniBottomArtworkItem[] = [
   { id: 'sky', src: spongebobSkyImg },
   { id: 'dayPanorama', src: bikiniBottomDayImg },
+  { id: 'pineappleDay', src: pineappleDayImg },
   { id: 'jellyfish', src: jellyfishFieldsImg },
+  { id: 'jellyfishStream', src: jellyfishStreamImg },
   { id: 'friends', src: friendsJellyfishingImg },
   { id: 'krabbyPatty', src: krabbyPattyImg },
   { id: 'pineapple', src: pineappleHouseImg },
   { id: 'sponge', src: spongeDefaultImg },
+  { id: 'spongeConnected', src: spongeConnectedImg },
   { id: 'squidward', src: squidwardMascotImg },
   { id: 'krusty', src: krustyKrabImg },
   { id: 'crab', src: crabDefaultImg },
@@ -86,35 +98,40 @@ export const SpongeMascot: React.FC<SpongeMascotProps> = ({
   const isConnecting = connectionState === 'connecting' || connectionState === 'reconnecting';
   const isError = connectionState === 'error';
 
-  const imgSrc = customImageUrl || spongeDefaultImg;
+  const imgSrc = customImageUrl || (isConnected ? spongeConnectedImg : spongeDefaultImg);
+  const focusPos = customImageUrl
+    ? 'object-center'
+    : isConnected
+      ? 'object-[50%_38%]'
+      : 'object-[64%_42%]';
 
   return (
-    <div className="relative flex items-center justify-center w-36 h-36 shrink-0">
+    <div className="relative flex items-center justify-center w-28 h-28 sm:w-32 sm:h-32 shrink-0">
       {/* Outer energy ring */}
       <motion.div
         className="absolute inset-0 rounded-full"
         style={{
           background: isConnected
-            ? 'conic-gradient(from 0deg, #FACC15, #A855F7, #22D3EE, #FACC15)'
+            ? 'conic-gradient(from 0deg, #FACC15, #22D3EE, #A855F7, #22C55E, #FACC15)'
             : isConnecting
               ? 'conic-gradient(from 0deg, #FACC15, transparent 40%, #A855F7, transparent 80%)'
               : isError
                 ? 'conic-gradient(from 0deg, #EF4444, #F59E0B, #EF4444)'
-                : 'conic-gradient(from 0deg, rgba(168,85,247,0.45), rgba(250,204,21,0.35), rgba(168,85,247,0.45))',
+                : 'conic-gradient(from 0deg, rgba(168,85,247,0.5), rgba(250,204,21,0.45), rgba(34,211,238,0.4), rgba(168,85,247,0.5))',
           padding: 3,
         }}
         animate={{
-          rotate: isConnecting ? 360 : isConnected ? [0, 360] : 0,
-          scale: isConnected ? [1, 1.04, 1] : 1,
+          rotate: isConnecting ? 360 : isConnected ? [0, 360] : [0, 360],
+          scale: isConnected ? [1, 1.05, 1] : 1,
         }}
         transition={{
           rotate: {
-            duration: isConnecting ? 1.4 : 10,
-            repeat: isConnecting || isConnected ? Infinity : 0,
+            duration: isConnecting ? 1.4 : isConnected ? 7 : 20,
+            repeat: Infinity,
             ease: 'linear',
           },
           scale: {
-            duration: 2.6,
+            duration: 2.4,
             repeat: isConnected ? Infinity : 0,
             ease: 'easeInOut',
           },
@@ -129,19 +146,19 @@ export const SpongeMascot: React.FC<SpongeMascotProps> = ({
       {/* Ambient glow */}
       {isConnected && (
         <motion.div
-          className="absolute inset-2 rounded-full blur-xl pointer-events-none"
+          className="absolute inset-1 rounded-full blur-xl pointer-events-none"
           style={{
             background:
-              'radial-gradient(circle, rgba(250,204,21,0.42) 0%, rgba(168,85,247,0.38) 65%, transparent 100%)',
+              'radial-gradient(circle, rgba(250,204,21,0.46) 0%, rgba(34,211,238,0.38) 65%, transparent 100%)',
           }}
-          animate={{ opacity: [0.55, 0.95, 0.55], scale: [0.95, 1.08, 0.95] }}
-          transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+          animate={{ opacity: [0.55, 0.95, 0.55], scale: [0.94, 1.1, 0.94] }}
+          transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
         />
       )}
 
       {/* Mascot portrait */}
       <motion.div
-        className="relative w-32 h-32 rounded-full overflow-hidden ring-2 ring-white/15 shadow-2xl"
+        className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden ring-2 ring-white/20 shadow-2xl"
         animate={
           isConnecting
             ? { y: [-3, 3, -3], scale: [0.98, 1.03, 0.98] }
@@ -152,23 +169,30 @@ export const SpongeMascot: React.FC<SpongeMascotProps> = ({
                 : { y: [0, -3, 0] }
         }
         transition={{
-          duration: isConnecting ? 0.9 : isError ? 0.45 : 3.4,
+          duration: isConnecting ? 0.9 : isError ? 0.45 : 3.2,
           repeat: isError ? 0 : Infinity,
           ease: 'easeInOut',
         }}
       >
-        <img
-          src={imgSrc}
-          alt="Sponge bob tun mascot"
-          className={`w-full h-full object-cover ${customImageUrl ? 'object-center' : 'object-[64%_42%]'}`}
-          draggable={false}
-        />
+        <AnimatePresence mode="wait">
+          <motion.img
+            key={imgSrc}
+            src={imgSrc}
+            alt="Sponge bob tun mascot"
+            initial={{ opacity: 0.4, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0.4, scale: 0.92 }}
+            transition={{ duration: 0.35 }}
+            className={`w-full h-full object-cover ${focusPos}`}
+            draggable={false}
+          />
+        </AnimatePresence>
       </motion.div>
 
       {/* Orbiting animated jellyfish badge when connected */}
       {isConnected && (
         <motion.div
-          className="absolute -top-1 -right-1 w-9 h-9 rounded-full flex items-center justify-center shadow-lg"
+          className="absolute -top-1 -right-1 w-8 h-8 rounded-full flex items-center justify-center shadow-lg"
           style={{
             background: 'linear-gradient(135deg, #7E22CE, #A855F7)',
             border: '2px solid #FDE047',
@@ -176,7 +200,7 @@ export const SpongeMascot: React.FC<SpongeMascotProps> = ({
           animate={{ y: [-4, 4, -4], rotate: [-8, 8, -8] }}
           transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
         >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
             <path
               d="M5 12C5 7.5 19 7.5 19 12C19 13.8 16.5 13.8 15 13C13.5 12.2 10.5 12.2 9 13C7.5 13.8 5 13.8 5 12Z"
               fill="#FDE047"
