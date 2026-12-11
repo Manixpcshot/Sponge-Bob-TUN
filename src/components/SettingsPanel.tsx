@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  Candy,
   ExternalLink,
   ImagePlus,
   Moon,
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Star,
   Sun,
+  Sunset,
+  Waves,
   X,
 } from 'lucide-react';
-import type { AppSettings, UpdateStatus } from '../../electron/types';
+import type { AppSettings, AppTheme, UpdateStatus } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
 import { BIKINI_BOTTOM_ARTWORK, type BikiniBottomArtworkItem } from './Mascots';
 
@@ -262,35 +266,37 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="text-xs font-bold mb-2.5">{t.settingsModal.theme}</div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void onUpdateSettings({ theme: 'obsidian' })}
-                    className="flex-1 py-2 px-2 rounded-xl text-xs font-bold cursor-pointer border flex items-center justify-center gap-1.5"
-                    style={{
-                      backgroundColor:
-                        settings.theme === 'obsidian' ? 'var(--accent-purple)' : 'var(--bg-input)',
-                      color: settings.theme === 'obsidian' ? '#ffffff' : 'var(--text-primary)',
-                      borderColor: 'var(--border-subtle)',
-                    }}
-                  >
-                    <Moon className="w-3.5 h-3.5" />
-                    <span>{t.themeObsidian}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onUpdateSettings({ theme: 'bikinibottom' })}
-                    className="flex-1 py-2 px-2 rounded-xl text-xs font-bold cursor-pointer border flex items-center justify-center gap-1.5"
-                    style={{
-                      backgroundColor:
-                        settings.theme === 'bikinibottom' ? 'var(--accent-yellow)' : 'var(--bg-input)',
-                      color: settings.theme === 'bikinibottom' ? '#0f172a' : 'var(--text-primary)',
-                      borderColor: 'var(--border-subtle)',
-                    }}
-                  >
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>{t.themeBikini}</span>
-                  </button>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['obsidian', t.themeObsidian, Moon, '#a855f7', '#ffffff'],
+                      ['bikinibottom', t.themeBikini, Sun, '#fde047', '#0f172a'],
+                      ['sunset', t.themeSunset, Sunset, '#fb7185', '#ffffff'],
+                      ['lagoon', t.themeLagoon, Waves, '#5eead4', '#0f172a'],
+                      ['bubblegum', t.themeBubblegum, Candy, '#f472b6', '#0f172a'],
+                      ['starlight', t.themeStarlight, Star, '#818cf8', '#ffffff'],
+                    ] as Array<
+                      [AppTheme, string, typeof Moon, string, string]
+                    >
+                  ).map(([themeId, label, Icon, accent, onAccent]) => {
+                    const active = settings.theme === themeId;
+                    return (
+                      <button
+                        key={themeId}
+                        type="button"
+                        onClick={() => void onUpdateSettings({ theme: themeId })}
+                        className="py-2 px-2 rounded-xl text-xs font-bold cursor-pointer border flex items-center justify-center gap-1.5 transition hover:scale-[1.03]"
+                        style={{
+                          backgroundColor: active ? accent : 'var(--bg-input)',
+                          color: active ? onAccent : 'var(--text-primary)',
+                          borderColor: active ? accent : 'var(--border-subtle)',
+                        }}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>

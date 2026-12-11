@@ -2,14 +2,19 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Award,
+  Candy,
   CheckCircle2,
   Flame,
   Gauge,
+  Heart,
   Moon,
   ShieldCheck,
   Sparkles,
+  Star,
   Sun,
+  Sunset,
   Utensils,
+  Waves,
   Zap,
 } from 'lucide-react';
 import type {
@@ -20,21 +25,28 @@ import type {
 } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
 import {
+  beachBonfireImg,
   bikiniBottomDayImg,
   bikiniBottomSceneImg,
+  cozyLivingroomImg,
+  coralGardenImg,
   friendsJellyfishingImg,
   garySnailImg,
   jellyfishFieldsImg,
+  jellyfishSunsetImg,
   krabbyPattyImg,
   krustyKrabImg,
+  krustyLanternsImg,
   pineappleDayImg,
   pineappleHouseImg,
   planktonChumbucketImg,
   sandyTreedomeImg,
   spongebobSkyImg,
   squidwardMascotImg,
+  teaHouseImg,
 } from './Mascots';
 import type { AppSection } from './SideNav';
+import { isDayTheme } from '../theme';
 
 interface BikiniBottomWorldProps {
   t: TranslationKeys;
@@ -188,7 +200,7 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
         ? t.world.burgerRankChef
         : t.world.burgerRankBeginner;
 
-  const isDay = settings.theme === 'bikinibottom';
+  const isDay = isDayTheme(settings.theme);
 
   const badges = [
     {
@@ -686,6 +698,10 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
                   [
                     ['bikinibottom', t.world.switchToDay, Sun],
                     ['obsidian', t.world.switchToNight, Moon],
+                    ['sunset', t.themeSunset, Sunset],
+                    ['lagoon', t.themeLagoon, Waves],
+                    ['bubblegum', t.themeBubblegum, Candy],
+                    ['starlight', t.themeStarlight, Star],
                   ] as Array<[AppTheme, string, typeof Sun]>
                 ).map(([themeId, label, Icon]) => {
                   const active = settings.theme === themeId;
@@ -798,6 +814,69 @@ export const BikiniBottomWorld: React.FC<BikiniBottomWorldProps> = ({
             </div>
           </div>
         )}
+
+        {/* Cozy Corners gallery — warm, pretty spots */}
+        <div className="mt-4">
+          <div
+            className="rounded-2xl border p-4 sm:p-5"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              boxShadow: 'var(--card-shadow)',
+            }}
+          >
+            <h3 className="font-extrabold text-base sm:text-lg" style={{ color: 'var(--accent-yellow)' }}>
+              {t.world.cozyTitle}
+            </h3>
+            <p className="text-xs mt-1 mb-4" style={{ color: 'var(--text-secondary)' }}>
+              {t.world.cozyDesc}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(
+                [
+                  { key: 'livingroom', img: cozyLivingroomImg, title: t.world.cozyLivingroom, desc: t.world.cozyLivingroomDesc, Icon: Heart },
+                  { key: 'jellyfish', img: jellyfishSunsetImg, title: t.world.cozyJellyfish, desc: t.world.cozyJellyfishDesc, Icon: Sunset },
+                  { key: 'bonfire', img: beachBonfireImg, title: t.world.cozyBonfire, desc: t.world.cozyBonfireDesc, Icon: Flame },
+                  { key: 'krusty', img: krustyLanternsImg, title: t.world.cozyKrusty, desc: t.world.cozyKrustyDesc, Icon: Utensils },
+                  { key: 'coral', img: coralGardenImg, title: t.world.cozyCoral, desc: t.world.cozyCoralDesc, Icon: Sparkles },
+                  { key: 'teahouse', img: teaHouseImg, title: t.world.cozyTeaHouse, desc: t.world.cozyTeaHouseDesc, Icon: Candy },
+                ] as const
+              ).map((card) => (
+                <motion.div
+                  key={card.key}
+                  whileHover={{ scale: 1.02 }}
+                  transition={{ duration: 0.25, ease: 'easeOut' }}
+                  className="rounded-2xl overflow-hidden border"
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderColor: 'var(--border-subtle)',
+                    boxShadow: 'var(--card-shadow)',
+                  }}
+                >
+                  <div className="h-36 w-full overflow-hidden">
+                    <img
+                      src={card.img}
+                      alt={card.title}
+                      className="w-full h-full object-cover transition duration-500 hover:scale-105"
+                      draggable={false}
+                    />
+                  </div>
+                  <div className="p-3">
+                    <div className="flex items-center gap-1.5">
+                      <card.Icon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent-yellow)' }} />
+                      <div className="text-xs font-extrabold" style={{ color: 'var(--accent-yellow)' }}>
+                        {card.title}
+                      </div>
+                    </div>
+                    <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                      {card.desc}
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

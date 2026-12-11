@@ -87,6 +87,148 @@
   --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ── Cozy Sunset: warm plum evening with peach & amber glow ── */
+[data-theme="sunset"] {
+  --bg-app: #4a1c2e;
+  --bg-surface: rgba(82, 32, 52, 0.82);
+  --bg-surface-strong: #5b2438;
+  --bg-elevated: rgba(112, 48, 72, 0.8);
+  --bg-input: rgba(56, 20, 38, 0.88);
+  --border-subtle: rgba(253, 186, 116, 0.26);
+  --border-strong: rgba(251, 146, 60, 0.62);
+  --text-primary: #fff4e8;
+  --text-secondary: #fed7aa;
+  --text-muted: #d99e8c;
+  --accent-yellow: #fdba74;
+  --accent-yellow-soft: rgba(253, 186, 116, 0.18);
+  --accent-purple: #fb7185;
+  --accent-purple-deep: #be185d;
+  --accent-purple-soft: rgba(251, 113, 133, 0.18);
+  --accent-cyan: #fbbf24;
+  --glow-hero: radial-gradient(circle at 50% 0%, rgba(251, 113, 133, 0.28), transparent 62%),
+    radial-gradient(circle at 85% 90%, rgba(253, 186, 116, 0.18), transparent 55%);
+  --quota-overlay: linear-gradient(180deg, rgba(82, 32, 52, 0.68) 0%, rgba(56, 20, 38, 0.92) 100%);
+  --card-shadow: 0 18px 45px rgba(35, 8, 22, 0.55);
+  --brand-yellow: #fdba74;
+  --brand-cyan: #fda4af;
+  --brand-violet: #fb7185;
+  --brand-emerald: #fbbf24;
+  --brand-coral: #f87171;
+  --brand-gradient: linear-gradient(115deg, #fdba74 0%, #fb923c 18%, #fb7185 55%, #f472b6 100%);
+  --brand-gradient-soft: linear-gradient(
+    115deg,
+    rgba(253, 186, 116, 0.18) 0%, rgba(251, 113, 133, 0.16) 55%, rgba(244, 114, 182, 0.16) 100%
+  );
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── Turquoise Lagoon: bright aqua with sandy warmth ── */
+[data-theme="lagoon"] {
+  --bg-app: #0f766e;
+  --bg-surface: rgba(9, 58, 62, 0.76);
+  --bg-surface-strong: #115e59;
+  --bg-elevated: rgba(15, 82, 88, 0.78);
+  --bg-input: rgba(5, 40, 46, 0.84);
+  --border-subtle: rgba(94, 234, 212, 0.34);
+  --border-strong: rgba(253, 230, 138, 0.72);
+  --text-primary: #f0fdfa;
+  --text-secondary: #ccfbf1;
+  --text-muted: #7dd3c9;
+  --accent-yellow: #fde68a;
+  --accent-yellow-soft: rgba(253, 230, 138, 0.2);
+  --accent-purple: #5eead4;
+  --accent-purple-deep: #0d9488;
+  --accent-purple-soft: rgba(94, 234, 212, 0.18);
+  --accent-cyan: #67e8f9;
+  --glow-hero: linear-gradient(180deg, rgba(20, 184, 166, 0.5) 0%, rgba(13, 148, 136, 0.42) 55%, rgba(15, 118, 110, 0.85) 100%);
+  --quota-overlay: linear-gradient(180deg, rgba(9, 58, 62, 0.62) 0%, rgba(5, 40, 46, 0.88) 100%);
+  --card-shadow: 0 18px 42px rgba(2, 44, 44, 0.45);
+  --brand-yellow: #fde68a;
+  --brand-cyan: #5eead4;
+  --brand-violet: #67e8f9;
+  --brand-emerald: #6ee7b7;
+  --brand-coral: #fda4af;
+  --brand-gradient: linear-gradient(115deg, #fde68a 0%, #fbbf24 18%, #5eead4 55%, #67e8f9 100%);
+  --brand-gradient-soft: linear-gradient(
+    115deg,
+    rgba(253, 230, 138, 0.18) 0%, rgba(94, 234, 212, 0.16) 55%, rgba(103, 232, 249, 0.16) 100%
+  );
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── Bubblegum: soft pastel pink candy ── */
+[data-theme="bubblegum"] {
+  --bg-app: #f6bedd;
+  --bg-surface: rgba(255, 255, 255, 0.62);
+  --bg-surface-strong: #fff0f8;
+  --bg-elevated: rgba(255, 240, 248, 0.86);
+  --bg-input: rgba(255, 255, 255, 0.72);
+  --border-subtle: rgba(236, 72, 153, 0.26);
+  --border-strong: rgba(219, 39, 119, 0.55);
+  --text-primary: #500724;
+  --text-secondary: #9d2b5b;
+  --text-muted: #b76a93;
+  --accent-yellow: #f472b6;
+  --accent-yellow-soft: rgba(244, 114, 182, 0.16);
+  --accent-purple: #db2777;
+  --accent-purple-deep: #9d174d;
+  --accent-purple-soft: rgba(219, 39, 119, 0.14);
+  --accent-cyan: #38bdf8;
+  --glow-hero: linear-gradient(180deg, rgba(244, 114, 182, 0.35) 0%, rgba(219, 39, 119, 0.22) 55%, rgba(246, 190, 221, 0.6) 100%);
+  --quota-overlay: linear-gradient(180deg, rgba(255, 240, 248, 0.72) 0%, rgba(246, 190, 221, 0.92) 100%);
+  --card-shadow: 0 18px 42px rgba(157, 43, 91, 0.22);
+  --brand-yellow: #f9a8d4;
+  --brand-cyan: #7dd3fc;
+  --brand-violet: #e879f9;
+  --brand-emerald: #6ee7b7;
+  --brand-coral: #fb7185;
+  --brand-gradient: linear-gradient(115deg, #f9a8d4 0%, #f472b6 18%, #a78bfa 55%, #7dd3fc 100%);
+  --brand-gradient-soft: linear-gradient(
+    115deg,
+    rgba(249, 168, 212, 0.22) 0%, rgba(244, 114, 182, 0.16) 55%, rgba(167, 139, 250, 0.16) 100%
+  );
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── Starlight: deep indigo night with lavender & star gold ── */
+[data-theme="starlight"] {
+  --bg-app: #1e1b4b;
+  --bg-surface: rgba(33, 30, 72, 0.85);
+  --bg-surface-strong: #262262;
+  --bg-elevated: rgba(44, 39, 94, 0.86);
+  --bg-input: rgba(21, 18, 52, 0.9);
+  --border-subtle: rgba(196, 181, 253, 0.24);
+  --border-strong: rgba(251, 191, 36, 0.5);
+  --text-primary: #eef2ff;
+  --text-secondary: #c7d2fe;
+  --text-muted: #9d97d6;
+  --accent-yellow: #fbbf24;
+  --accent-yellow-soft: rgba(251, 191, 36, 0.14);
+  --accent-purple: #a78bfa;
+  --accent-purple-deep: #7c3aed;
+  --accent-purple-soft: rgba(167, 139, 250, 0.18);
+  --accent-cyan: #818cf8;
+  --glow-hero: radial-gradient(circle at 50% 0%, rgba(124, 58, 237, 0.26), transparent 65%),
+    radial-gradient(circle at 85% 90%, rgba(251, 191, 36, 0.12), transparent 55%);
+  --quota-overlay: linear-gradient(180deg, rgba(33, 30, 72, 0.72) 0%, rgba(21, 18, 52, 0.92) 100%);
+  --card-shadow: 0 18px 45px rgba(10, 8, 35, 0.55);
+  --brand-yellow: #fbbf24;
+  --brand-cyan: #818cf8;
+  --brand-violet: #a78bfa;
+  --brand-emerald: #34d399;
+  --brand-coral: #fb7185;
+  --brand-gradient: linear-gradient(115deg, #fbbf24 0%, #f59e0b 18%, #818cf8 55%, #a78bfa 100%);
+  --brand-gradient-soft: linear-gradient(
+    115deg,
+    rgba(251, 191, 36, 0.14) 0%, rgba(129, 140, 248, 0.14) 55%, rgba(167, 139, 250, 0.16) 100%
+  );
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -129,22 +271,43 @@ textarea {
   border-radius: 9999px;
 }
 
-[data-theme="bikinibottom"] ::-webkit-scrollbar-thumb {
+[data-theme="bikinibottom"] ::-webkit-scrollbar-thumb,
+[data-theme="lagoon"] ::-webkit-scrollbar-thumb {
   background: rgba(253, 224, 71, 0.48);
+}
+
+[data-theme="bubblegum"] ::-webkit-scrollbar-thumb {
+  background: rgba(236, 72, 153, 0.4);
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(250, 204, 21, 0.7);
 }
 
+[data-theme="bubblegum"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(219, 39, 119, 0.65);
+}
+
 /* Subtle daytime caustic dots vs night purple pattern */
-[data-theme="bikinibottom"] .sponge-texture {
+[data-theme="bikinibottom"] .sponge-texture,
+[data-theme="lagoon"] .sponge-texture {
   background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1.5px, transparent 1.5px);
   background-size: 30px 30px;
 }
 
-[data-theme="obsidian"] .sponge-texture {
+[data-theme="obsidian"] .sponge-texture,
+[data-theme="starlight"] .sponge-texture {
   background-image: radial-gradient(rgba(168, 85, 247, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+[data-theme="sunset"] .sponge-texture {
+  background-image: radial-gradient(rgba(253, 186, 116, 0.07) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+[data-theme="bubblegum"] .sponge-texture {
+  background-image: radial-gradient(rgba(236, 72, 153, 0.08) 1px, transparent 1px);
   background-size: 28px 28px;
 }
 

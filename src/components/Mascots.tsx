@@ -19,6 +19,12 @@ import garySnailImg from '@/assets/gary-snail.webp';
 import sandyTreedomeImg from '@/assets/sandy-treedome.webp';
 import planktonChumbucketImg from '@/assets/plankton-chumbucket.webp';
 import friendsJellyfishingImg from '@/assets/friends-jellyfishing.webp';
+import cozyLivingroomImg from '@/assets/cozy-livingroom.webp';
+import jellyfishSunsetImg from '@/assets/jellyfish-sunset.webp';
+import beachBonfireImg from '@/assets/beach-bonfire.webp';
+import krustyLanternsImg from '@/assets/krusty-lanterns.webp';
+import coralGardenImg from '@/assets/coral-garden.webp';
+import teaHouseImg from '@/assets/tea-house.webp';
 
 export {
   spongeDefaultImg,
@@ -39,6 +45,12 @@ export {
   sandyTreedomeImg,
   planktonChumbucketImg,
   friendsJellyfishingImg,
+  cozyLivingroomImg,
+  jellyfishSunsetImg,
+  beachBonfireImg,
+  krustyLanternsImg,
+  coralGardenImg,
+  teaHouseImg,
 };
 
 export interface BikiniBottomArtworkItem {
