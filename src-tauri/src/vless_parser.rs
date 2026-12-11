@@ -277,11 +277,15 @@ pub fn parse_vless_uri(raw_uri: &str, index: usize) -> Option<ServerSecretRecord
 
     Some(ServerSecretRecord {
         id: make_server_id(&canonical),
+        protocol: "vless".to_string(),
         remark,
         address: host,
         port,
         uuid,
         encryption,
+        password: None,
+        alter_id: None,
+        method: None,
         flow,
         network,
         security,
@@ -458,10 +462,14 @@ fn visit_json(
 
                         results.push(ServerSecretRecord {
                             id: make_server_id(&canonical),
+                            protocol: "vless".to_string(),
                             remark,
                             address,
                             port,
                             uuid,
+                            password: None,
+                            alter_id: None,
+                            method: None,
                             encryption: user
                                 .and_then(|u| u.get("encryption"))
                                 .and_then(|x| x.as_str())
@@ -501,8 +509,15 @@ fn visit_json(
 
             for key in ["uri", "url", "link", "config", "vlessUri"] {
                 if let Some(s) = map.get(key).and_then(|v| v.as_str()) {
-                    if let Some(parsed) = parse_vless_uri(s, results.len()) {
-                        results.push(parsed);
+                    let lower = s.trim().to_lowercase();
+                    if lower.starts_with("vless://")
+                        || lower.starts_with("vmess://")
+                        || lower.starts_with("trojan://")
+                        || lower.starts_with("ss://")
+                    {
+                        if let Some(parsed) = parse_server_uri(s, results.len()) {
+                            results.push(parsed);
+                        }
                     }
                 }
             }
@@ -554,6 +569,7 @@ pub fn try_decode_base64_text(input: &str) -> Option<String> {
     if lower.contains("vless://")
         || lower.contains("vmess://")
         || lower.contains("trojan://")
+        || lower.contains("ss://")
         || text.trim_start().starts_with('{')
         || text.trim_start().starts_with('[')
         || lower.contains("#profile")
@@ -614,17 +630,24 @@ pub fn parse_vless_payload(raw_payload: &str) -> (Vec<ServerSecretRecord>, HashM
         }
     }
 
+    let is_scheme = |s: &str| {
+        let lower = s.trim().to_lowercase();
+        lower.starts_with("vless://")
+            || lower.starts_with("vmess://")
+            || lower.starts_with("trojan://")
+            || lower.starts_with("ss://")
+    };
     let mut servers = Vec::new();
     for line in candidate_lines {
-        if line.to_lowercase().starts_with("vless://") {
-            if let Some(srv) = parse_vless_uri(&line, servers.len()) {
+        if is_scheme(&line) {
+            if let Some(srv) = parse_server_uri(&line, servers.len()) {
                 servers.push(srv);
             }
         } else if let Some(decoded) = try_decode_base64_text(&line) {
             for sub in decoded.lines() {
                 let s = sub.trim();
-                if s.to_lowercase().starts_with("vless://") {
-                    if let Some(srv) = parse_vless_uri(s, servers.len()) {
+                if is_scheme(s) {
+                    if let Some(srv) = parse_server_uri(s, servers.len()) {
                         servers.push(srv);
                     }
                 }
@@ -727,5 +750,416 @@ mod tests {
         let (servers, headers) = parse_vless_payload(&b64);
         assert_eq!(servers.len(), 1);
         assert!(headers.contains_key("subscription-userinfo"));
+    }
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * VMess / Trojan / Shadowsocks support (parse + share links)
+ * ───────────────────────────────────────────────────────────── */
+
+fn percent_encode_component(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for b in input.bytes() {
+        let c = b as char;
+        if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')') {
+            out.push(c);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+/// Parses `vmess://<base64-json>` (v2rayN format) into a ServerSecretRecord.
+pub fn parse_vmess_uri(raw_uri: &str, index: usize) -> Option<ServerSecretRecord> {
+    let trimmed = raw_uri.trim();
+    if !trimmed.to_lowercase().starts_with("vmess://") {
+        return None;
+    }
+    let bytes = decode_base64_flexible(trimmed["vmess://".len()..].trim())?;
+    let text = String::from_utf8(bytes).ok()?;
+    let obj: serde_json::Value = serde_json::from_str(&text).ok()?;
+
+    let address = obj.get("add").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let port_num = obj.get("port").and_then(|v| v.as_u64()).or_else(|| {
+        obj.get("port").and_then(|v| v.as_str()).and_then(|s| s.parse::<u64>().ok())
+    })?;
+    let port = u16::try_from(port_num).ok()?;
+    let uuid = obj.get("id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if address.is_empty() || uuid.is_empty() || port == 0 {
+        return None;
+    }
+
+    let remark = {
+        let ps = obj.get("ps").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if ps.is_empty() {
+            format!("VMess #{}", index + 1)
+        } else {
+            ps
+        }
+    };
+    let network = normalize_network(obj.get("net").and_then(|v| v.as_str()));
+    let tls_raw = obj.get("tls").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+    let security = normalize_security(Some(if tls_raw == "tls" || tls_raw == "xtls" { "tls" } else { "none" }));
+    let alter_id = obj
+        .get("aid")
+        .and_then(|v| v.as_u64())
+        .or_else(|| obj.get("aid").and_then(|v| v.as_str()).and_then(|s| s.parse::<u64>().ok()))
+        .unwrap_or(0);
+    let encryption = obj
+        .get("scy")
+        .or_else(|| obj.get("security"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("auto")
+        .to_string();
+
+    let (country_code, country_name_fa, country_name_en) = detect_country(&remark, Some(&address));
+    let canonical = format!("vmess|{}@{}:{}|{}|{}|{}", uuid, address, port, network, security, remark);
+
+    Some(ServerSecretRecord {
+        id: make_server_id(&canonical),
+        protocol: "vmess".to_string(),
+        remark,
+        address,
+        port,
+        uuid,
+        encryption,
+        password: None,
+        alter_id: Some(alter_id as u32),
+        method: None,
+        flow: None,
+        network,
+        security,
+        sni: obj.get("sni").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
+        fp: obj.get("fp").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
+        pbk: None,
+        sid: None,
+        spx: None,
+        alpn: obj.get("alpn").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| {
+            s.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect::<Vec<_>>()
+        }),
+        allow_insecure: None,
+        host_header: obj.get("host").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
+        path: obj.get("path").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(String::from),
+        header_type: obj
+            .get("type")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty() && *s != "none")
+            .map(String::from),
+        service_name: None,
+        grpc_mode: None,
+        authority: None,
+        extra: None,
+        seed: None,
+        country_code,
+        country_name_fa,
+        country_name_en,
+        raw_hash: make_server_id(trimmed),
+    })
+}
+
+/// Parses `trojan://password@host:port?params#remark` into a ServerSecretRecord.
+pub fn parse_trojan_uri(raw_uri: &str, index: usize) -> Option<ServerSecretRecord> {
+    let trimmed = raw_uri.trim();
+    if !trimmed.to_lowercase().starts_with("trojan://") {
+        return None;
+    }
+    let parsed = Url::parse(trimmed).ok()?;
+    let password = decode_fragment_or_user(parsed.username());
+    let host = parsed.host_str()?.trim_matches(|c| c == '[' || c == ']').to_string();
+    let port = parsed.port().unwrap_or(443);
+    if password.is_empty() || host.is_empty() || port == 0 {
+        return None;
+    }
+
+    let params: HashMap<String, String> = parsed
+        .query()
+        .map(|q| url::form_urlencoded::parse(q.as_bytes()).into_owned().collect())
+        .unwrap_or_default();
+    let remark = {
+        let frag = parsed
+            .fragment()
+            .map(decode_fragment_or_user)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if frag.is_empty() {
+            format!("Trojan #{}", index + 1)
+        } else {
+            frag
+        }
+    };
+
+    let network = normalize_network(params.get("type").map(|s| s.as_str()));
+    let security = normalize_security(Some(params.get("security").map(|s| s.as_str()).unwrap_or("tls")));
+    let allow_insecure = matches!(
+        params.get("allowInsecure").map(|s| s.as_str()),
+        Some("1") | Some("true")
+    ) || matches!(params.get("insecure").map(|s| s.as_str()), Some("1"));
+
+    let (country_code, country_name_fa, country_name_en) = detect_country(&remark, Some(&host));
+    let canonical = format!(
+        "trojan|{}@{}:{}|{}|{}|{}",
+        password, host, port, network, security, remark
+    );
+
+    Some(ServerSecretRecord {
+        id: make_server_id(&canonical),
+        protocol: "trojan".to_string(),
+        remark,
+        address: host,
+        port,
+        uuid: String::new(),
+        encryption: "none".to_string(),
+        password: Some(password),
+        alter_id: None,
+        method: None,
+        flow: None,
+        network,
+        security,
+        sni: params
+            .get("sni")
+            .or_else(|| params.get("peer"))
+            .filter(|s| !s.is_empty())
+            .cloned(),
+        fp: params.get("fp").filter(|s| !s.is_empty()).cloned(),
+        pbk: None,
+        sid: None,
+        spx: None,
+        alpn: params.get("alpn").filter(|s| !s.is_empty()).map(|s| {
+            s.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect::<Vec<_>>()
+        }),
+        allow_insecure: if allow_insecure { Some(true) } else { None },
+        host_header: params.get("host").filter(|s| !s.is_empty()).cloned(),
+        path: params.get("path").filter(|s| !s.is_empty()).cloned(),
+        header_type: params.get("headerType").filter(|s| !s.is_empty()).cloned(),
+        service_name: params.get("serviceName").filter(|s| !s.is_empty()).cloned(),
+        grpc_mode: params.get("mode").filter(|s| !s.is_empty()).cloned(),
+        authority: None,
+        extra: None,
+        seed: None,
+        country_code,
+        country_name_fa,
+        country_name_en,
+        raw_hash: make_server_id(trimmed),
+    })
+}
+
+/// Parses `ss://` URIs (SIP002 and legacy formats) into a ServerSecretRecord.
+pub fn parse_ss_uri(raw_uri: &str, index: usize) -> Option<ServerSecretRecord> {
+    let trimmed = raw_uri.trim();
+    if !trimmed.to_lowercase().starts_with("ss://") {
+        return None;
+    }
+    let mut rest = trimmed["ss://".len()..].to_string();
+    let mut remark = String::new();
+    if let Some(hash_idx) = rest.find('#') {
+        remark = decode_fragment_or_user(&rest[hash_idx + 1..]).trim().to_string();
+        rest.truncate(hash_idx);
+    }
+
+    let (method, password, host_port_part) = if let Some(at_idx) = rest.rfind('@') {
+        // SIP002: base64(method:password)@host:port
+        let userinfo_b64 = &rest[..at_idx];
+        let host_port_part = rest[at_idx + 1..].to_string();
+        let userinfo = decode_base64_flexible(userinfo_b64)
+            .and_then(|b| String::from_utf8(b).ok())
+            .unwrap_or_else(|| decode_fragment_or_user(userinfo_b64));
+        let colon_idx = userinfo.find(':')?;
+        if colon_idx == 0 {
+            return None;
+        }
+        (userinfo[..colon_idx].to_string(), userinfo[colon_idx + 1..].to_string(), host_port_part)
+    } else {
+        // Legacy: base64(method:password@host:port)
+        let decoded = decode_base64_flexible(&rest).and_then(|b| String::from_utf8(b).ok())?;
+        let dec_at_idx = decoded.rfind('@')?;
+        if dec_at_idx == 0 {
+            return None;
+        }
+        let userinfo = &decoded[..dec_at_idx];
+        let colon_idx = userinfo.find(':')?;
+        if colon_idx == 0 {
+            return None;
+        }
+        (
+            userinfo[..colon_idx].to_string(),
+            userinfo[colon_idx + 1..].to_string(),
+            decoded[dec_at_idx + 1..].to_string(),
+        )
+    };
+
+    // Strip optional ?plugin=... query
+    let host_port_part = match host_port_part.find('?') {
+        Some(q) => host_port_part[..q].to_string(),
+        None => host_port_part,
+    };
+
+    let host_port = host_port_part.trim().trim_matches(|c| c == '[' || c == ']').to_string();
+    let last_colon = host_port.rfind(':')?;
+    if last_colon == 0 {
+        return None;
+    }
+    let address = host_port[..last_colon].trim_matches(|c| c == '[' || c == ']').to_string();
+    let port: u16 = host_port[last_colon + 1..].parse().ok()?;
+    if address.is_empty() || method.is_empty() || password.is_empty() || port == 0 {
+        return None;
+    }
+
+    let remark = if remark.is_empty() {
+        format!("SS #{}", index + 1)
+    } else {
+        remark
+    };
+    let (country_code, country_name_fa, country_name_en) = detect_country(&remark, Some(&address));
+    let canonical = format!("ss|{}:{}@{}:{}|{}", method, password, address, port, remark);
+
+    Some(ServerSecretRecord {
+        id: make_server_id(&canonical),
+        protocol: "ss".to_string(),
+        remark,
+        address,
+        port,
+        uuid: String::new(),
+        encryption: "none".to_string(),
+        password: Some(password),
+        alter_id: None,
+        method: Some(method),
+        flow: None,
+        network: "tcp".to_string(),
+        security: "none".to_string(),
+        sni: None,
+        fp: None,
+        pbk: None,
+        sid: None,
+        spx: None,
+        alpn: None,
+        allow_insecure: None,
+        host_header: None,
+        path: None,
+        header_type: None,
+        service_name: None,
+        grpc_mode: None,
+        authority: None,
+        extra: None,
+        seed: None,
+        country_code,
+        country_name_fa,
+        country_name_en,
+        raw_hash: make_server_id(trimmed),
+    })
+}
+
+/// Dispatches any supported share URI (vless/vmess/trojan/ss) to its parser.
+pub fn parse_server_uri(raw_uri: &str, index: usize) -> Option<ServerSecretRecord> {
+    let lower = raw_uri.trim().to_lowercase();
+    if lower.starts_with("vless://") {
+        parse_vless_uri(raw_uri, index)
+    } else if lower.starts_with("vmess://") {
+        parse_vmess_uri(raw_uri, index)
+    } else if lower.starts_with("trojan://") {
+        parse_trojan_uri(raw_uri, index)
+    } else if lower.starts_with("ss://") {
+        parse_ss_uri(raw_uri, index)
+    } else {
+        None
+    }
+}
+
+/// Builds a `vmess://` share URI (v2rayN base64 JSON) from a record.
+pub fn build_vmess_uri_from_record(s: &ServerSecretRecord) -> String {
+    let obj = serde_json::json!({
+        "v": "2",
+        "ps": s.remark,
+        "add": s.address,
+        "port": s.port.to_string(),
+        "id": s.uuid,
+        "aid": s.alter_id.unwrap_or(0).to_string(),
+        "scy": if s.encryption.is_empty() || s.encryption == "none" { "auto" } else { &s.encryption },
+        "net": s.network,
+        "type": s.header_type.clone().unwrap_or_else(|| "none".to_string()),
+        "host": s.host_header.clone().unwrap_or_default(),
+        "path": s.path.clone().unwrap_or_default(),
+        "tls": if s.security == "tls" { "tls" } else { "" },
+        "sni": s.sni.clone().unwrap_or_default(),
+        "alpn": s.alpn.clone().map(|a| a.join(",")).unwrap_or_default(),
+        "fp": s.fp.clone().unwrap_or_default(),
+    });
+    format!("vmess://{}", STANDARD.encode(obj.to_string()))
+}
+
+/// Builds a `trojan://` share URI from a record.
+pub fn build_trojan_uri_from_record(s: &ServerSecretRecord) -> String {
+    let host_fmt = if s.address.contains(':') && !s.address.starts_with('[') {
+        format!("[{}]", s.address)
+    } else {
+        s.address.clone()
+    };
+    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+    ser.append_pair("type", &s.network);
+    if !s.security.is_empty() && s.security != "none" {
+        ser.append_pair("security", &s.security);
+    }
+    if let Some(v) = &s.sni {
+        ser.append_pair("sni", v);
+    }
+    if let Some(v) = &s.fp {
+        ser.append_pair("fp", v);
+    }
+    if let Some(v) = &s.alpn {
+        ser.append_pair("alpn", &v.join(","));
+    }
+    if s.allow_insecure.unwrap_or(false) {
+        ser.append_pair("allowInsecure", "1");
+    }
+    if let Some(v) = &s.host_header {
+        ser.append_pair("host", v);
+    }
+    if let Some(v) = &s.path {
+        ser.append_pair("path", v);
+    }
+    if let Some(v) = &s.service_name {
+        ser.append_pair("serviceName", v);
+    }
+    let query = ser.finish();
+    format!(
+        "trojan://{}@{}:{}{}#{}",
+        percent_encode_component(s.password.as_deref().unwrap_or("")),
+        host_fmt,
+        s.port,
+        if query.is_empty() { String::new() } else { format!("?{}", query) },
+        percent_encode_component(&s.remark)
+    )
+}
+
+/// Builds an `ss://` share URI (SIP002) from a record.
+pub fn build_ss_uri_from_record(s: &ServerSecretRecord) -> String {
+    let userinfo = STANDARD.encode(format!(
+        "{}:{}",
+        s.method.as_deref().unwrap_or("aes-256-gcm"),
+        s.password.as_deref().unwrap_or("")
+    ));
+    let host_fmt = if s.address.contains(':') && !s.address.starts_with('[') {
+        format!("[{}]", s.address)
+    } else {
+        s.address.clone()
+    };
+    format!(
+        "ss://{}@{}:{}#{}",
+        userinfo,
+        host_fmt,
+        s.port,
+        percent_encode_component(&s.remark)
+    )
+}
+
+/// Builds the share URI for any supported protocol.
+pub fn build_share_uri(s: &ServerSecretRecord) -> String {
+    match s.protocol.as_str() {
+        "vmess" => build_vmess_uri_from_record(s),
+        "trojan" => build_trojan_uri_from_record(s),
+        "ss" => build_ss_uri_from_record(s),
+        _ => build_vless_uri_from_record(s),
     }
 }

@@ -17,6 +17,7 @@ pub enum AppTheme {
     Lagoon,
     Bubblegum,
     Starlight,
+    Custom,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -50,15 +51,27 @@ pub struct SubscriptionUserInfo {
     pub updated_at: i64,
 }
 
+fn default_protocol() -> String {
+    "vless".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSecretRecord {
     pub id: String,
+    #[serde(default = "default_protocol")]
+    pub protocol: String,
     pub remark: String,
     pub address: String,
     pub port: u16,
     pub uuid: String,
     pub encryption: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alter_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub flow: Option<String>,
     pub network: String,
@@ -104,6 +117,7 @@ pub struct ServerSecretRecord {
 pub struct PublicServerInfo {
     pub id: String,
     pub remark: String,
+    pub protocol: String,
     pub country_code: String,
     pub country_name_fa: String,
     pub country_name_en: String,
@@ -151,6 +165,18 @@ pub struct QuotaAlertState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CustomThemeColors {
+    pub bg_app: String,
+    pub bg_surface: String,
+    pub bg_elevated: String,
+    pub text_primary: String,
+    pub accent_yellow: String,
+    pub accent_purple: String,
+    pub accent_cyan: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppSettings {
     pub language: AppLanguage,
     pub theme: AppTheme,
@@ -167,6 +193,12 @@ pub struct AppSettings {
     pub minimize_to_tray_on_close: bool,
     pub custom_sponge_mascot_data_url: Option<String>,
     pub custom_crab_mascot_data_url: Option<String>,
+    pub sound_effects: bool,
+    pub ui_mode: String,
+    pub auto_refresh_subscription_hours: u32,
+    pub auto_backup_enabled: bool,
+    #[serde(default)]
+    pub custom_theme: Option<CustomThemeColors>,
 }
 
 impl Default for AppSettings {
@@ -187,6 +219,11 @@ impl Default for AppSettings {
             minimize_to_tray_on_close: true,
             custom_sponge_mascot_data_url: None,
             custom_crab_mascot_data_url: None,
+            sound_effects: false,
+            ui_mode: "full".to_string(),
+            auto_refresh_subscription_hours: 0,
+            auto_backup_enabled: false,
+            custom_theme: None,
         }
     }
 }
@@ -219,6 +256,12 @@ pub struct AppSettingsPatch {
     pub custom_sponge_mascot_data_url: Option<Option<String>>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub custom_crab_mascot_data_url: Option<Option<String>>,
+    pub sound_effects: Option<bool>,
+    pub ui_mode: Option<String>,
+    pub auto_refresh_subscription_hours: Option<u32>,
+    pub auto_backup_enabled: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub custom_theme: Option<Option<CustomThemeColors>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -245,6 +288,7 @@ pub struct AppSnapshot {
     pub selected_server_id: Option<String>,
     pub has_subscription_url: bool,
     pub masked_subscription_url: String,
+    pub subscription_profiles: Vec<SubscriptionProfileInfo>,
     pub servers: Vec<PublicServerInfo>,
     pub user_info: Option<SubscriptionUserInfo>,
     pub quota_alert: Option<QuotaAlertState>,
@@ -319,4 +363,87 @@ pub struct PickMascotResult {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubscriptionProfileInfo {
+    pub id: String,
+    pub name: String,
+    pub masked_url: String,
+    pub updated_at: i64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrafficDayPoint {
+    pub date: String,
+    pub upload_bytes: u64,
+    pub download_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProgressData {
+    pub best_jelly_score: u32,
+    pub total_jelly_catches: u32,
+    pub achievements: Vec<String>,
+    pub missions_date: String,
+    pub missions_done: Vec<String>,
+    pub traffic_history: Vec<TrafficDayPoint>,
+    pub last_backup_at: i64,
+}
+
+impl Default for ProgressData {
+    fn default() -> Self {
+        Self {
+            best_jelly_score: 0,
+            total_jelly_catches: 0,
+            achievements: Vec::new(),
+            missions_date: String::new(),
+            missions_done: Vec::new(),
+            traffic_history: Vec::new(),
+            last_backup_at: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsReport {
+    pub generated_at: i64,
+    pub app_version: String,
+    pub xray_available: bool,
+    pub xray_version: Option<String>,
+    pub connection_state: ConnectionState,
+    pub connection_mode: ConnectionMode,
+    pub active_server_remark: Option<String>,
+    pub socks_port: u16,
+    pub http_port: u16,
+    pub system_proxy_enabled: bool,
+    pub server_count: usize,
+    pub healthy_count: usize,
+    pub best_latency_ms: Option<u32>,
+    pub recent_errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedTestResult {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mbps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareLinkResult {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub uri: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }

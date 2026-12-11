@@ -6,17 +6,52 @@ pub fn build_xray_config(
     settings: &AppSettings,
     api_port: u16,
 ) -> Value {
-    let mut outbound_settings = json!({
-        "vnext": [{
-            "address": server.address,
-            "port": server.port,
-            "users": [{
-                "id": server.uuid,
-                "encryption": if server.encryption.is_empty() { "none" } else { &server.encryption },
-                "flow": server.flow.clone().unwrap_or_default(),
+    // Proxy outbound settings — per protocol (VLESS / VMess / Trojan / Shadowsocks)
+    let proxy_protocol: &str = match server.protocol.as_str() {
+        "vmess" => "vmess",
+        "trojan" => "trojan",
+        "ss" => "shadowsocks",
+        _ => "vless",
+    };
+    let mut outbound_settings = match server.protocol.as_str() {
+        "vmess" => json!({
+            "vnext": [{
+                "address": server.address,
+                "port": server.port,
+                "users": [{
+                    "id": server.uuid,
+                    "alterId": server.alter_id.unwrap_or(0),
+                    "security": if server.encryption.is_empty() || server.encryption == "none" { "auto" } else { &server.encryption },
+                }]
             }]
-        }]
-    });
+        }),
+        "trojan" => json!({
+            "servers": [{
+                "address": server.address,
+                "port": server.port,
+                "password": server.password.clone().unwrap_or_else(|| server.uuid.clone()),
+            }]
+        }),
+        "ss" => json!({
+            "servers": [{
+                "address": server.address,
+                "port": server.port,
+                "method": server.method.clone().unwrap_or_else(|| "aes-256-gcm".to_string()),
+                "password": server.password.clone().unwrap_or_default(),
+            }]
+        }),
+        _ => json!({
+            "vnext": [{
+                "address": server.address,
+                "port": server.port,
+                "users": [{
+                    "id": server.uuid,
+                    "encryption": if server.encryption.is_empty() { "none" } else { &server.encryption },
+                    "flow": server.flow.clone().unwrap_or_default(),
+                }]
+            }]
+        }),
+    };
     let _ = &mut outbound_settings;
 
     let normalized_net = match server.network.as_str() {
@@ -280,7 +315,7 @@ pub fn build_xray_config(
         "outbounds": [
             {
                 "tag": "proxy",
-                "protocol": "vless",
+                "protocol": proxy_protocol,
                 "settings": outbound_settings,
                 "streamSettings": Value::Object(stream_settings)
             },
