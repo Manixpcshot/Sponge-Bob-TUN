@@ -6,14 +6,17 @@ use crate::log_sanitizer::{
     sanitize_log_message, SafeLogger,
 };
 use crate::npvs_codec::{decode_npvs_or_subscription_payload, export_npvs_payload, NpvsStatus};
-use crate::secure_store::{SecureVaultStore, VaultState};
+use crate::progress::ProgressStore;
+use crate::secure_store::{SecureVaultStore, SubscriptionProfileRecord, VaultState};
 use crate::subscription::{evaluate_quota_alert, fetch_subscription_from_url, FetchStatus};
 use crate::system_proxy::SystemProxyManager;
 use crate::types::{
     AppLanguage, AppSettingsPatch, AppSnapshot, AppToast, BandwidthPoint, ConnectResult,
-    ConnectionMode, ConnectionState, PublicServerInfo, QuotaAlertState, SafeLogEntry,
-    ServerSecretRecord, SubscriptionImportResult, TrafficStatsSnapshot, UpdateStatus,
+    ConnectionMode, ConnectionState, DiagnosticsReport, ProgressData, PublicServerInfo,
+    QuotaAlertState, SafeLogEntry, ServerSecretRecord, ShareLinkResult, SpeedTestResult,
+    SubscriptionImportResult, SubscriptionProfileInfo, TrafficStatsSnapshot, UpdateStatus,
 };
+use crate::vless_parser::build_share_uri;
 use crate::updater::UpdaterService;
 use crate::xray_manager::XrayManager;
 use crate::xray_stats::query_xray_traffic_stats;
@@ -63,6 +66,7 @@ pub struct AppController {
     xray: Arc<XrayManager>,
     system_proxy: Arc<SystemProxyManager>,
     updater: Arc<UpdaterService>,
+    progress: Arc<ProgressStore>,
     events: Arc<dyn ControllerEvents>,
     state: Mutex<MutableControllerState>,
     connecting_lock: tokio::sync::Mutex<()>,
@@ -92,6 +96,7 @@ impl AppController {
             data_dir.clone(),
             resource_dir,
         ));
+        let progress = Arc::new(ProgressStore::new(&data_dir));
 
         let events_for_upd = events.clone();
         let xray_for_upd = xray.clone();
@@ -126,6 +131,7 @@ impl AppController {
             xray,
             system_proxy,
             updater,
+            progress,
             events: events_for_upd,
             state: Mutex::new(MutableControllerState {
                 vault,
@@ -244,6 +250,7 @@ impl AppController {
                 PublicServerInfo {
                     id: s.id.clone(),
                     remark: s.remark.clone(),
+                    protocol: s.protocol.clone(),
                     country_code: s.country_code.clone(),
                     country_name_fa: s.country_name_fa.clone(),
                     country_name_en: s.country_name_en.clone(),
@@ -267,6 +274,18 @@ impl AppController {
             selected_server_id: g.vault.selected_server_id.clone(),
             has_subscription_url: !g.vault.subscription_url.is_empty(),
             masked_subscription_url: mask_url_for_display(&g.vault.subscription_url),
+            subscription_profiles: g
+                .vault
+                .subscription_profiles
+                .iter()
+                .map(|p| SubscriptionProfileInfo {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    masked_url: mask_url_for_display(&p.url),
+                    updated_at: p.updated_at,
+                    active: !p.url.is_empty() && p.url == g.vault.subscription_url,
+                })
+                .collect(),
             servers,
             user_info: g.vault.user_info.clone(),
             quota_alert: g.quota_alert.clone(),
@@ -348,6 +367,14 @@ impl AppController {
             "NO_HEALTHY_SERVER" => Some((
                 "هیچ سرور سالمی برای اتصال یا سوئیچ خودکار باقی نمانده است.",
                 "No healthy server left to connect or auto-switch to.",
+            )),
+            "PROFILE_NOT_FOUND" => Some((
+                "پروفایل اشتراک پیدا نشد.",
+                "Subscription profile not found.",
+            )),
+            "NOT_CONNECTED" => Some((
+                "برای تست سرعت، ابتدا اتصال را برقرار کنید.",
+                "Connect first to run the speed test.",
             )),
             "XRAY_BINARY_MISSING" => Some((
                 "فایل هسته Xray در مسیر برنامه یافت نشد.",
@@ -957,6 +984,7 @@ impl AppController {
         let api_port = self.xray.get_api_port();
         let delta = query_xray_traffic_stats(api_port, false).await;
 
+        let mut traffic_delta: Option<(u64, u64)> = None;
         {
             let mut g = self.state.lock().unwrap();
             if g.connection_state != ConnectionState::Connected {
@@ -978,6 +1006,7 @@ impl AppController {
             } else {
                 let d_up = delta.uplink_bytes.saturating_sub(g.last_up_total);
                 let d_down = delta.downlink_bytes.saturating_sub(g.last_down_total);
+                traffic_delta = Some((d_up, d_down));
                 let up_bps = (d_up as f64 / dt_sec).round() as u64;
                 let down_bps = (d_down as f64 / dt_sec).round() as u64;
 
@@ -1002,10 +1031,14 @@ impl AppController {
                 }
             }
         }
+        if let Some((up_delta, down_delta)) = traffic_delta {
+            self.progress.record_traffic(up_delta, down_delta);
+        }
         self.emit_snapshot();
     }
 
     async fn tick_health_check(self: &Arc<Self>) {
+        self.tick_auto_refresh_and_backup().await;
         let (is_connected, http_port, active_id, threshold, total_servers) = {
             let g = self.state.lock().unwrap();
             (
@@ -1199,6 +1232,21 @@ impl AppController {
             if let Some(v) = patch.custom_crab_mascot_data_url {
                 g.vault.settings.custom_crab_mascot_data_url = v;
             }
+            if let Some(v) = patch.sound_effects {
+                g.vault.settings.sound_effects = v;
+            }
+            if let Some(v) = patch.ui_mode {
+                g.vault.settings.ui_mode = v;
+            }
+            if let Some(v) = patch.auto_refresh_subscription_hours {
+                g.vault.settings.auto_refresh_subscription_hours = v;
+            }
+            if let Some(v) = patch.auto_backup_enabled {
+                g.vault.settings.auto_backup_enabled = v;
+            }
+            if let Some(v) = patch.custom_theme {
+                g.vault.settings.custom_theme = v;
+            }
 
             let next = &g.vault.settings;
             let proxy_changed = prev.socks_port != next.socks_port
@@ -1272,5 +1320,269 @@ impl AppController {
         self.shutting_down.store(true, Ordering::SeqCst);
         self.xray.stop();
         let _ = self.system_proxy.disable_and_restore();
+    }
+}
+
+impl AppController {
+    /// Daily local backup + periodic subscription refresh (runs on the health tick).
+    async fn tick_auto_refresh_and_backup(self: &Arc<Self>) {
+        let (auto_backup, refresh_hours, sub_url_empty, servers_count, last_refresh) = {
+            let g = self.state.lock().unwrap();
+            (
+                g.vault.settings.auto_backup_enabled,
+                g.vault.settings.auto_refresh_subscription_hours,
+                g.vault.subscription_url.trim().is_empty(),
+                g.vault.servers.len(),
+                g.vault.last_sub_refresh_at,
+            )
+        };
+        let now = now_millis();
+
+        if auto_backup && servers_count > 0 {
+            let last_backup = self.progress.get().last_backup_at;
+            if now - last_backup >= 24 * 60 * 60 * 1000 {
+                let servers = { self.state.lock().unwrap().vault.servers.clone() };
+                let payload = export_npvs_payload(&servers, None);
+                let backup_dir = self.data_dir.join("backups");
+                let _ = std::fs::create_dir_all(&backup_dir);
+                let path = backup_dir.join(format!("sponge-backup-{}.npvs", now));
+                if std::fs::write(&path, payload).is_ok() {
+                    self.progress.mark_backup_done();
+                    self.emit_toast(
+                        "success",
+                        "پشتیبان خودکار ذخیره شد",
+                        "Auto backup saved",
+                        "نسخهٔ پشتیبان npvs در پوشهٔ backups ذخیره شد.",
+                        "A local .npvs backup was saved in the backups folder.",
+                    );
+                }
+            }
+        }
+
+        if refresh_hours > 0 && !sub_url_empty {
+            let interval_ms = refresh_hours as i64 * 60 * 60 * 1000;
+            if now - last_refresh >= interval_ms {
+                let _ = self.update_subscription(None, None).await;
+                {
+                    let mut g = self.state.lock().unwrap();
+                    g.vault.last_sub_refresh_at = now_millis();
+                    self.store.save(&g.vault);
+                }
+            }
+        }
+    }
+
+    pub fn get_progress(&self) -> ProgressData {
+        self.progress.get()
+    }
+
+    pub fn save_progress(&self, data: ProgressData) {
+        self.progress.merge_ui_progress(data);
+    }
+
+    /// Download-speed test through the local proxy (the active tunnel).
+    pub async fn speed_test(&self) -> SpeedTestResult {
+        let (http_port, connected) = {
+            let g = self.state.lock().unwrap();
+            (
+                g.vault.settings.http_port,
+                g.connection_state == ConnectionState::Connected,
+            )
+        };
+        if !connected {
+            return SpeedTestResult {
+                ok: false,
+                mbps: None,
+                error: Some(self.localize_error("NOT_CONNECTED")),
+            };
+        }
+        let Ok(proxy) = reqwest::Proxy::all(format!("http://127.0.0.1:{}", http_port)) else {
+            return SpeedTestResult {
+                ok: false,
+                mbps: None,
+                error: Some(self.localize_error("SUBSCRIPTION_NETWORK_ERROR")),
+            };
+        };
+        let Ok(client) = reqwest::Client::builder()
+            .proxy(proxy)
+            .timeout(std::time::Duration::from_secs(25))
+            .build()
+        else {
+            return SpeedTestResult {
+                ok: false,
+                mbps: None,
+                error: Some(self.localize_error("SUBSCRIPTION_NETWORK_ERROR")),
+            };
+        };
+        let start = std::time::Instant::now();
+        match client
+            .get("https://speed.cloudflare.com/__down?bytes=25000000")
+            .send()
+            .await
+        {
+            Ok(resp) => match resp.bytes().await {
+                Ok(body) => {
+                    let secs = start.elapsed().as_secs_f64().max(0.001);
+                    let mbps = (body.len() as f64 * 8.0) / secs / 1_000_000.0;
+                    SpeedTestResult {
+                        ok: true,
+                        mbps: Some((mbps * 100.0).round() / 100.0),
+                        error: None,
+                    }
+                }
+                Err(_) => SpeedTestResult {
+                    ok: false,
+                    mbps: None,
+                    error: Some(self.localize_error("SUBSCRIPTION_NETWORK_ERROR")),
+                },
+            },
+            Err(_) => SpeedTestResult {
+                ok: false,
+                mbps: None,
+                error: Some(self.localize_error("SUBSCRIPTION_NETWORK_ERROR")),
+            },
+        }
+    }
+
+    /// Builds a share URI for the QR-code transfer (explicit user action).
+    pub fn get_share_link(&self, server_id: &str) -> ShareLinkResult {
+        let found = {
+            let g = self.state.lock().unwrap();
+            g.vault
+                .servers
+                .iter()
+                .find(|s| s.id == server_id)
+                .cloned()
+        };
+        match found {
+            Some(s) => ShareLinkResult {
+                ok: true,
+                uri: Some(build_share_uri(&s)),
+                error: None,
+            },
+            None => ShareLinkResult {
+                ok: false,
+                uri: None,
+                error: Some(self.localize_error("NO_SERVERS")),
+            },
+        }
+    }
+
+    /// One-click diagnostics: ports, xray, proxy, latency and recent errors.
+    pub fn run_diagnostics(&self) -> DiagnosticsReport {
+        let mut recent_errors: Vec<String> = self
+            .logger
+            .get_entries()
+            .into_iter()
+            .filter(|e| e.level == "error")
+            .map(|e| e.message.clone())
+            .collect();
+        recent_errors.reverse();
+        recent_errors.truncate(10);
+
+        let g = self.state.lock().unwrap();
+        let active_remark = g
+            .active_server_id
+            .as_ref()
+            .and_then(|aid| g.vault.servers.iter().find(|s| &s.id == aid))
+            .map(|s| s.remark.clone());
+        let healthy_count = g
+            .vault
+            .servers
+            .iter()
+            .filter(|s| g.metrics.get(&s.id).map(|m| m.healthy).unwrap_or(true))
+            .count();
+        let best_latency_ms = g.metrics.values().filter_map(|m| m.latency_ms).min();
+
+        DiagnosticsReport {
+            generated_at: now_millis(),
+            app_version: self.updater.get_status().current_version,
+            xray_available: self.xray.is_binary_available(),
+            xray_version: self.xray.get_version(),
+            connection_state: g.connection_state.clone(),
+            connection_mode: g.connection_mode.clone(),
+            active_server_remark: active_remark,
+            socks_port: g.vault.settings.socks_port,
+            http_port: g.vault.settings.http_port,
+            system_proxy_enabled: g.vault.settings.enable_system_proxy,
+            server_count: g.vault.servers.len(),
+            healthy_count,
+            best_latency_ms,
+            recent_errors,
+        }
+    }
+
+    /// Adds a named subscription profile and fetches it immediately.
+    pub async fn add_subscription_profile(
+        self: &Arc<Self>,
+        name: String,
+        url: String,
+        password: Option<String>,
+    ) -> SubscriptionImportResult {
+        let trimmed = url.trim().to_string();
+        if trimmed.is_empty() {
+            return SubscriptionImportResult {
+                ok: false,
+                needs_password: None,
+                invalid_password: None,
+                server_count: None,
+                error: Some(self.localize_error("SUBSCRIPTION_URL_EMPTY")),
+                canceled: None,
+            };
+        }
+        {
+            let mut g = self.state.lock().unwrap();
+            let id = format!("prof-{}", now_millis());
+            let clean_name = if name.trim().is_empty() {
+                format!("Profile {}", g.vault.subscription_profiles.len() + 1)
+            } else {
+                name.trim().to_string()
+            };
+            g.vault.subscription_profiles.push(SubscriptionProfileRecord {
+                id,
+                name: clean_name,
+                url: trimmed.clone(),
+                updated_at: now_millis(),
+            });
+            self.store.save(&g.vault);
+        }
+        self.update_subscription(Some(trimmed), password).await
+    }
+
+    /// Switches to a saved subscription profile (fetch + replace servers).
+    pub async fn activate_subscription_profile(
+        self: &Arc<Self>,
+        profile_id: String,
+        password: Option<String>,
+    ) -> SubscriptionImportResult {
+        let url = {
+            let g = self.state.lock().unwrap();
+            g.vault
+                .subscription_profiles
+                .iter()
+                .find(|p| p.id == profile_id)
+                .map(|p| p.url.clone())
+        };
+        match url {
+            Some(u) => self.update_subscription(Some(u), password).await,
+            None => SubscriptionImportResult {
+                ok: false,
+                needs_password: None,
+                invalid_password: None,
+                server_count: None,
+                error: Some(self.localize_error("PROFILE_NOT_FOUND")),
+                canceled: None,
+            },
+        }
+    }
+
+    pub fn remove_subscription_profile(&self, profile_id: &str) -> AppSnapshot {
+        {
+            let mut g = self.state.lock().unwrap();
+            g.vault.subscription_profiles.retain(|p| p.id != profile_id);
+            self.store.save(&g.vault);
+        }
+        self.emit_snapshot();
+        self.get_snapshot()
     }
 }

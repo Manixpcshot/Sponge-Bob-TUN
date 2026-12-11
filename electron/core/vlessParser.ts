@@ -232,6 +232,7 @@ export function parseVlessUri(rawUri: string, index = 0): ServerSecretRecord | n
 
     return {
       id: makeServerId(canonical),
+      protocol: 'vless',
       remark,
       address,
       port,
@@ -342,6 +343,7 @@ export function parseVlessJsonObject(obj: unknown): ServerSecretRecord[] {
 
         results.push({
           id: makeServerId(canonical),
+          protocol: 'vless',
           remark,
           address,
           port,
@@ -374,8 +376,9 @@ export function parseVlessJsonObject(obj: unknown): ServerSecretRecord[] {
 
     // Case 2: NapsternetV / simple JSON entry { uri / url / link: 'vless://...' } or direct fields
     for (const key of ['uri', 'url', 'link', 'config', 'vlessUri']) {
-      if (typeof rec[key] === 'string' && rec[key].trim().toLowerCase().startsWith('vless://')) {
-        const parsed = parseVlessUri(rec[key], results.length);
+      const val = rec[key];
+      if (typeof val === 'string' && /^(vless|vmess|trojan|ss):\/\//i.test(val.trim())) {
+        const parsed = parseServerUri(val, results.length);
         if (parsed) results.push(parsed);
       }
     }
@@ -396,6 +399,7 @@ export function parseVlessJsonObject(obj: unknown): ServerSecretRecord[] {
         const canonical = `${uuid}@${rec.address}:${port}|${network}|${security}|${remark}`;
         results.push({
           id: makeServerId(canonical),
+          protocol: 'vless',
           remark,
           address: rec.address,
           port,
@@ -531,18 +535,19 @@ export function parseVlessPayload(rawPayload: string): {
     }
   }
 
-  // Line-by-line VLESS parsing (also scan inside lines in case of embedded base64 chunks)
+  // Line-by-line parsing for all supported protocols (also scan inside lines in case of embedded base64 chunks)
   const servers: ServerSecretRecord[] = [];
+  const schemeRe = /^(vless|vmess|trojan|ss):\/\//i;
   for (const line of candidateLines) {
-    if (line.toLowerCase().startsWith('vless://')) {
-      const server = parseVlessUri(line, servers.length);
+    if (schemeRe.test(line)) {
+      const server = parseServerUri(line, servers.length);
       if (server) servers.push(server);
     } else {
       const maybeDecoded = tryDecodeBase64Text(line);
       if (maybeDecoded) {
         for (const subLine of maybeDecoded.split(/\r?\n/)) {
-          if (subLine.trim().toLowerCase().startsWith('vless://')) {
-            const server = parseVlessUri(subLine.trim(), servers.length);
+          if (schemeRe.test(subLine.trim())) {
+            const server = parseServerUri(subLine.trim(), servers.length);
             if (server) servers.push(server);
           }
         }
@@ -579,4 +584,292 @@ export function buildVlessUriFromRecord(s: ServerSecretRecord): string {
   const query = params.toString();
   const hash = encodeURIComponent(s.remark);
   return `vless://${encodeURIComponent(s.uuid)}@${host}:${s.port}${query ? `?${query}` : ''}#${hash}`;
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * VMess / Trojan / Shadowsocks support (parse + share links)
+ * ───────────────────────────────────────────────────────────── */
+
+function b64decode(input: string): string | null {
+  const cleaned = input.replace(/[\r\n\s]+/g, '');
+  if (!cleaned) return null;
+  const standard = cleaned.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (standard.length % 4)) % 4;
+  const padded = standard + '='.repeat(padLen);
+  try {
+    const buf = Buffer.from(padded, 'base64');
+    return buf.length > 0 ? buf.toString('utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
+function b64encode(text: string): string {
+  return Buffer.from(text, 'utf8').toString('base64');
+}
+
+/**
+ * Parses `vmess://<base64-json>` (v2rayN format) into a ServerSecretRecord.
+ */
+export function parseVmessUri(rawUri: string, index = 0): ServerSecretRecord | null {
+  const trimmed = rawUri.trim();
+  if (!trimmed.toLowerCase().startsWith('vmess://')) return null;
+
+  const decoded = b64decode(trimmed.slice('vmess://'.length));
+  if (!decoded) return null;
+
+  try {
+    const obj = JSON.parse(decoded) as Record<string, unknown>;
+    const address = String(obj.add || '').trim();
+    const port = Number(obj.port);
+    const uuid = String(obj.id || '').trim();
+    if (!address || !uuid || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+
+    const remark = String(obj.ps || '').trim() || `VMess #${index + 1}`;
+    const network = normalizeNetwork(typeof obj.net === 'string' ? obj.net : 'tcp');
+    const tlsRaw = String(obj.tls || '').toLowerCase();
+    const security = normalizeSecurity(tlsRaw === 'tls' || tlsRaw === 'xtls' ? 'tls' : 'none');
+    const alterId = Number(obj.aid ?? 0);
+    const country = detectCountry(remark, address);
+    const canonical = `vmess|${uuid}@${address}:${port}|${network}|${security}|${remark}`;
+
+    return {
+      id: makeServerId(canonical),
+      protocol: 'vmess',
+      remark,
+      address,
+      port,
+      uuid,
+      encryption: String(obj.scy || obj.security || 'auto'),
+      alterId: Number.isInteger(alterId) && alterId >= 0 ? alterId : 0,
+      network,
+      security,
+      sni: typeof obj.sni === 'string' && obj.sni ? obj.sni : undefined,
+      fp: typeof obj.fp === 'string' && obj.fp ? obj.fp : undefined,
+      alpn:
+        typeof obj.alpn === 'string' && obj.alpn
+          ? obj.alpn.split(',').map((a) => a.trim()).filter(Boolean)
+          : undefined,
+      hostHeader: typeof obj.host === 'string' && obj.host ? obj.host : undefined,
+      path: typeof obj.path === 'string' && obj.path ? obj.path : undefined,
+      headerType: typeof obj.type === 'string' && obj.type && obj.type !== 'none' ? obj.type : undefined,
+      countryCode: country.countryCode,
+      countryNameFa: country.countryNameFa,
+      countryNameEn: country.countryNameEn,
+      rawHash: makeServerId(trimmed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses `trojan://password@host:port?params#remark` into a ServerSecretRecord.
+ */
+export function parseTrojanUri(rawUri: string, index = 0): ServerSecretRecord | null {
+  const trimmed = rawUri.trim();
+  if (!trimmed.toLowerCase().startsWith('trojan://')) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const password = safeDecodeURIComponent(parsed.username);
+    const address = parsed.hostname.replace(/^\[|\]$/g, '');
+    const port = parsed.port ? Number(parsed.port) : 443;
+    if (!password || !address || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+
+    const params = parsed.searchParams;
+    const rawHash = parsed.hash ? safeDecodeURIComponent(parsed.hash.slice(1)).trim() : '';
+    const remark = rawHash || `Trojan #${index + 1}`;
+    const network = normalizeNetwork(params.get('type') || undefined);
+    const security = normalizeSecurity(params.get('security') || 'tls');
+    const alpnRaw = params.get('alpn');
+
+    const country = detectCountry(remark, address);
+    const canonical = `trojan|${password}@${address}:${port}|${network}|${security}|${remark}`;
+
+    return {
+      id: makeServerId(canonical),
+      protocol: 'trojan',
+      remark,
+      address,
+      port,
+      uuid: '',
+      encryption: 'none',
+      password,
+      network,
+      security,
+      sni: params.get('sni') || params.get('peer') || undefined,
+      fp: params.get('fp') || undefined,
+      alpn: alpnRaw ? alpnRaw.split(',').map((a) => a.trim()).filter(Boolean) : undefined,
+      allowInsecure:
+        params.get('allowInsecure') === '1' ||
+        params.get('allowInsecure') === 'true' ||
+        params.get('insecure') === '1',
+      hostHeader: params.get('host') || undefined,
+      path: params.get('path') || undefined,
+      headerType: params.get('headerType') || undefined,
+      serviceName: params.get('serviceName') || undefined,
+      grpcMode: params.get('mode') || undefined,
+      countryCode: country.countryCode,
+      countryNameFa: country.countryNameFa,
+      countryNameEn: country.countryNameEn,
+      rawHash: makeServerId(trimmed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses `ss://` URIs (both SIP002 `ss://base64(method:password)@host:port#tag`
+ * and legacy `ss://base64(method:password@host:port)#tag`).
+ */
+export function parseSsUri(rawUri: string, index = 0): ServerSecretRecord | null {
+  const trimmed = rawUri.trim();
+  if (!trimmed.toLowerCase().startsWith('ss://')) return null;
+
+  try {
+    let rest = trimmed.slice('ss://'.length);
+    let remark = '';
+    const hashIdx = rest.indexOf('#');
+    if (hashIdx >= 0) {
+      remark = safeDecodeURIComponent(rest.slice(hashIdx + 1)).trim();
+      rest = rest.slice(0, hashIdx);
+    }
+
+    let hostPortPart: string;
+    let method = '';
+    let password = '';
+
+    const atIdx = rest.lastIndexOf('@');
+    if (atIdx >= 0) {
+      // SIP002: base64(method:password)@host:port
+      const userinfoB64 = rest.slice(0, atIdx);
+      hostPortPart = rest.slice(atIdx + 1);
+      const userinfo = b64decode(userinfoB64) || safeDecodeURIComponent(userinfoB64);
+      const colonIdx = userinfo ? userinfo.indexOf(':') : -1;
+      if (colonIdx <= 0) return null;
+      method = userinfo.slice(0, colonIdx);
+      password = userinfo.slice(colonIdx + 1);
+    } else {
+      // Legacy: base64(method:password@host:port)
+      const decoded = b64decode(rest);
+      if (!decoded) return null;
+      const decAtIdx = decoded.lastIndexOf('@');
+      if (decAtIdx <= 0) return null;
+      const userinfo = decoded.slice(0, decAtIdx);
+      hostPortPart = decoded.slice(decAtIdx + 1);
+      const colonIdx = userinfo.indexOf(':');
+      if (colonIdx <= 0) return null;
+      method = userinfo.slice(0, colonIdx);
+      password = userinfo.slice(colonIdx + 1);
+    }
+
+    // Strip optional ?plugin=... query from host:port
+    const qIdx = hostPortPart.indexOf('?');
+    if (qIdx >= 0) hostPortPart = hostPortPart.slice(0, qIdx);
+
+    const hostPort = hostPortPart.replace(/^\[|\]$/g, '');
+    const lastColon = hostPort.lastIndexOf(':');
+    if (lastColon <= 0) return null;
+    const address = hostPort.slice(0, lastColon).replace(/^\[|\]$/g, '');
+    const port = Number(hostPort.slice(lastColon + 1));
+    if (!address || !method || !password || !Number.isInteger(port) || port < 1 || port > 65535) {
+      return null;
+    }
+
+    const finalRemark = remark || `SS #${index + 1}`;
+    const country = detectCountry(finalRemark, address);
+    const canonical = `ss|${method}:${password}@${address}:${port}|${finalRemark}`;
+
+    return {
+      id: makeServerId(canonical),
+      protocol: 'ss',
+      remark: finalRemark,
+      address,
+      port,
+      uuid: '',
+      encryption: 'none',
+      method,
+      password,
+      network: 'tcp',
+      security: 'none',
+      countryCode: country.countryCode,
+      countryNameFa: country.countryNameFa,
+      countryNameEn: country.countryNameEn,
+      rawHash: makeServerId(trimmed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Dispatches any supported share URI (vless/vmess/trojan/ss) to its parser. */
+export function parseServerUri(rawUri: string, index = 0): ServerSecretRecord | null {
+  const lower = rawUri.trim().toLowerCase();
+  if (lower.startsWith('vless://')) return parseVlessUri(rawUri, index);
+  if (lower.startsWith('vmess://')) return parseVmessUri(rawUri, index);
+  if (lower.startsWith('trojan://')) return parseTrojanUri(rawUri, index);
+  if (lower.startsWith('ss://')) return parseSsUri(rawUri, index);
+  return null;
+}
+
+/** Builds a `vmess://` share URI (v2rayN base64 JSON) from a record. */
+export function buildVmessUriFromRecord(s: ServerSecretRecord): string {
+  const obj = {
+    v: '2',
+    ps: s.remark,
+    add: s.address,
+    port: String(s.port),
+    id: s.uuid,
+    aid: String(s.alterId ?? 0),
+    scy: s.encryption && s.encryption !== 'none' ? s.encryption : 'auto',
+    net: s.network,
+    type: s.headerType || 'none',
+    host: s.hostHeader || '',
+    path: s.path || '',
+    tls: s.security === 'tls' ? 'tls' : '',
+    sni: s.sni || '',
+    alpn: s.alpn?.length ? s.alpn.join(',') : '',
+    fp: s.fp || '',
+  };
+  return `vmess://${b64encode(JSON.stringify(obj))}`;
+}
+
+/** Builds a `trojan://` share URI from a record. */
+export function buildTrojanUriFromRecord(s: ServerSecretRecord): string {
+  const params = new URLSearchParams();
+  params.set('type', s.network);
+  if (s.security && s.security !== 'none') params.set('security', s.security);
+  if (s.sni) params.set('sni', s.sni);
+  if (s.fp) params.set('fp', s.fp);
+  if (s.alpn?.length) params.set('alpn', s.alpn.join(','));
+  if (s.allowInsecure) params.set('allowInsecure', '1');
+  if (s.hostHeader) params.set('host', s.hostHeader);
+  if (s.path) params.set('path', s.path);
+  if (s.serviceName) params.set('serviceName', s.serviceName);
+  const host = s.address.includes(':') && !s.address.startsWith('[') ? `[${s.address}]` : s.address;
+  const query = params.toString();
+  return `trojan://${encodeURIComponent(s.password || '')}@${host}:${s.port}${query ? `?${query}` : ''}#${encodeURIComponent(s.remark)}`;
+}
+
+/** Builds an `ss://` share URI (SIP002) from a record. */
+export function buildSsUriFromRecord(s: ServerSecretRecord): string {
+  const userinfo = b64encode(`${s.method || 'aes-256-gcm'}:${s.password || ''}`);
+  const host = s.address.includes(':') && !s.address.startsWith('[') ? `[${s.address}]` : s.address;
+  return `ss://${userinfo}@${host}:${s.port}#${encodeURIComponent(s.remark)}`;
+}
+
+/** Builds the share URI for any supported protocol. */
+export function buildShareUri(s: ServerSecretRecord): string {
+  switch (s.protocol) {
+    case 'vmess':
+      return buildVmessUriFromRecord(s);
+    case 'trojan':
+      return buildTrojanUriFromRecord(s);
+    case 'ss':
+      return buildSsUriFromRecord(s);
+    default:
+      return buildVlessUriFromRecord(s);
+  }
 }

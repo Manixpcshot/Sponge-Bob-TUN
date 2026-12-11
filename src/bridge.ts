@@ -6,7 +6,11 @@ import type {
   AppSnapshot,
   AppToast,
   ConnectionMode,
+  DiagnosticsReport,
+  ProgressData,
   SafeLogEntry,
+  ShareLinkResult,
+  SpeedTestResult,
   SubscriptionImportResult,
   UpdateStatus,
   WindowControlsState,
@@ -64,6 +68,25 @@ function createTauriBridge(): SpongeTunBridge {
 
     getLogs: () => invoke<SafeLogEntry[]>('get_logs'),
     clearLogs: () => invoke<void>('clear_logs'),
+
+    getProgress: () => invoke<ProgressData>('get_progress'),
+    saveProgress: (progress: ProgressData) => invoke<void>('save_progress', { progress }),
+    speedTest: () => invoke<SpeedTestResult>('speed_test'),
+    getShareLink: (serverId: string) => invoke<ShareLinkResult>('get_share_link', { serverId }),
+    runDiagnostics: () => invoke<DiagnosticsReport>('run_diagnostics'),
+    addSubscriptionProfile: (name: string, url: string, password?: string) =>
+      invoke<SubscriptionImportResult>('add_subscription_profile', {
+        name,
+        url,
+        password: password ?? null,
+      }),
+    activateSubscriptionProfile: (profileId: string, password?: string) =>
+      invoke<SubscriptionImportResult>('activate_subscription_profile', {
+        profileId,
+        password: password ?? null,
+      }),
+    removeSubscriptionProfile: (profileId: string) =>
+      invoke<AppSnapshot>('remove_subscription_profile', { profileId }),
 
     checkUpdates: () => invoke<UpdateStatus>('check_updates'),
     installUpdate: () => invoke<void>('install_update'),
@@ -137,6 +160,11 @@ const DEFAULT_PREVIEW_SETTINGS: AppSettings = {
   minimizeToTrayOnClose: true,
   customSpongeMascotDataUrl: null,
   customCrabMascotDataUrl: null,
+  soundEffects: false,
+  uiMode: 'full',
+  autoRefreshSubscriptionHours: 0,
+  autoBackupEnabled: false,
+  customTheme: null,
 };
 
 function createPreviewBridge(): SpongeTunBridge {
@@ -147,10 +175,12 @@ function createPreviewBridge(): SpongeTunBridge {
     selectedServerId: 'srv-de-1',
     hasSubscriptionUrl: false,
     maskedSubscriptionUrl: '',
+    subscriptionProfiles: [],
     servers: [
       {
         id: 'srv-de-1',
         remark: '🇩🇪 Frankfurt Reality VIP',
+        protocol: 'vless',
         countryCode: 'DE',
         countryNameFa: 'آلمان',
         countryNameEn: 'Germany',
@@ -165,6 +195,7 @@ function createPreviewBridge(): SpongeTunBridge {
       {
         id: 'srv-tr-1',
         remark: '🇹🇷 Istanbul WS Fast',
+        protocol: 'vless',
         countryCode: 'TR',
         countryNameFa: 'ترکیه',
         countryNameEn: 'Turkey',
@@ -179,6 +210,7 @@ function createPreviewBridge(): SpongeTunBridge {
       {
         id: 'srv-nl-1',
         remark: '🇳🇱 Amsterdam gRPC',
+        protocol: 'vless',
         countryCode: 'NL',
         countryNameFa: 'هلند',
         countryNameEn: 'Netherlands',
@@ -193,6 +225,7 @@ function createPreviewBridge(): SpongeTunBridge {
       {
         id: 'srv-fi-1',
         remark: '🇫🇮 Helsinki Node 01',
+        protocol: 'vless',
         countryCode: 'FI',
         countryNameFa: 'فنلاند',
         countryNameEn: 'Finland',
@@ -251,6 +284,15 @@ function createPreviewBridge(): SpongeTunBridge {
     { ts: Date.now() - 3000, level: 'info', message: 'Sponge bob tun initialized securely (preview mode)' },
     { ts: Date.now() - 1500, level: 'info', message: 'Encrypted vault ready; 4 VLESS servers preloaded' },
   ];
+  let previewProgress: ProgressData = {
+    bestJellyScore: 260,
+    totalJellyCatches: 47,
+    achievements: ['first-connect', 'jelly-10'],
+    missionsDate: new Date().toISOString().slice(0, 10),
+    missionsDone: ['visit-world'],
+    trafficHistory: [],
+    lastBackupAt: 0,
+  };
 
   const appendLog = (level: SafeLogEntry['level'], message: string) => {
     previewLogs = [...previewLogs.slice(-199), { ts: Date.now(), level, message }];
@@ -309,6 +351,7 @@ function createPreviewBridge(): SpongeTunBridge {
         return {
           id: `srv-pasted-${Date.now()}-${idx}`,
           remark,
+          protocol: 'vless' as const,
           countryCode: 'UN',
           countryNameFa: 'سفارشی',
           countryNameEn: 'Custom',
@@ -425,6 +468,83 @@ function createPreviewBridge(): SpongeTunBridge {
     getLogs: async (): Promise<SafeLogEntry[]> => [...previewLogs],
     clearLogs: async () => {
       previewLogs = [];
+    },
+
+    getProgress: async () => ({ ...previewProgress }),
+    saveProgress: async (progress) => {
+      previewProgress = {
+        ...progress,
+        trafficHistory: previewProgress.trafficHistory,
+        lastBackupAt: previewProgress.lastBackupAt,
+      };
+    },
+    speedTest: async () => {
+      if (state.connectionState !== 'connected') {
+        return { ok: false, error: 'برای تست سرعت، ابتدا اتصال را برقرار کنید.' };
+      }
+      await new Promise((r) => setTimeout(r, 1200));
+      return { ok: true, mbps: 84.6 };
+    },
+    getShareLink: async (serverId) => {
+      const srv = state.servers.find((s) => s.id === serverId);
+      if (!srv) return { ok: false, error: 'No servers available.' };
+      return {
+        ok: true,
+        uri: `vless://00000000-0000-0000-0000-000000000000@${srv.countryCode.toLowerCase()}.preview.local:443?security=reality&type=tcp#${encodeURIComponent(srv.remark)}`,
+      };
+    },
+    runDiagnostics: async (): Promise<DiagnosticsReport> => ({
+      generatedAt: Date.now(),
+      appVersion: 'preview',
+      xrayAvailable: state.xrayAvailable,
+      xrayVersion: state.xrayVersion,
+      connectionState: state.connectionState,
+      connectionMode: state.connectionMode,
+      activeServerRemark:
+        state.servers.find((s) => s.id === state.activeServerId)?.remark ?? null,
+      socksPort: state.settings.socksPort,
+      httpPort: state.settings.httpPort,
+      systemProxyEnabled: state.settings.enableSystemProxy,
+      serverCount: state.servers.length,
+      healthyCount: state.servers.filter((s) => s.healthy).length,
+      bestLatencyMs: 54,
+      recentErrors: [],
+    }),
+    addSubscriptionProfile: async (name, url) => {
+      state = {
+        ...state,
+        subscriptionProfiles: [
+          ...state.subscriptionProfiles,
+          {
+            id: `prof-${Date.now()}`,
+            name: name.trim() || 'Profile',
+            maskedUrl: url.slice(0, 12) + '…',
+            updatedAt: Date.now(),
+            active: true,
+          },
+        ],
+      };
+      emit();
+      return { ok: true, serverCount: 3 };
+    },
+    activateSubscriptionProfile: async (profileId) => {
+      state = {
+        ...state,
+        subscriptionProfiles: state.subscriptionProfiles.map((p) => ({
+          ...p,
+          active: p.id === profileId,
+        })),
+      };
+      emit();
+      return { ok: true, serverCount: state.servers.length };
+    },
+    removeSubscriptionProfile: async (profileId) => {
+      state = {
+        ...state,
+        subscriptionProfiles: state.subscriptionProfiles.filter((p) => p.id !== profileId),
+      };
+      emit();
+      return state;
     },
     checkUpdates: async (): Promise<UpdateStatus> => state.updateStatus,
     installUpdate: async () => {},

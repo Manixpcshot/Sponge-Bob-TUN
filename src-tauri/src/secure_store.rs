@@ -12,8 +12,21 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubscriptionProfileRecord {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VaultState {
     pub subscription_url: String,
+    #[serde(default)]
+    pub subscription_profiles: Vec<SubscriptionProfileRecord>,
+    #[serde(default)]
+    pub last_sub_refresh_at: i64,
     pub servers: Vec<ServerSecretRecord>,
     pub pinned_ids: Vec<String>,
     pub selected_server_id: Option<String>,
@@ -25,6 +38,8 @@ impl Default for VaultState {
     fn default() -> Self {
         Self {
             subscription_url: String::new(),
+            subscription_profiles: Vec::new(),
+            last_sub_refresh_at: 0,
             servers: Vec::new(),
             pinned_ids: Vec::new(),
             selected_server_id: None,

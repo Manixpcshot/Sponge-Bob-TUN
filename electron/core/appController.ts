@@ -5,9 +5,13 @@ import type {
   AppToast,
   ConnectionMode,
   ConnectionState,
+  DiagnosticsReport,
+  ProgressData,
   PublicServerInfo,
   QuotaAlertState,
   ServerSecretRecord,
+  ShareLinkResult,
+  SpeedTestResult,
   SubscriptionImportResult,
   TrafficStatsSnapshot,
   UpdateStatus,
@@ -22,10 +26,13 @@ import {
 } from './latencyService';
 import { maskUrlForDisplay, registerSecret, registerSecretsFromServers, SafeLogger, sanitizeLogMessage } from './logSanitizer';
 import { decodeNpvsOrSubscriptionPayload, exportNpvsPayload } from './npvsCodec';
+import { ProgressStore } from './progressStore';
 import { SecureVaultStore, VaultState } from './secureStore';
 import { evaluateQuotaAlert, fetchSubscriptionFromUrl } from './subscriptionService';
+import { runSpeedTest } from './speedTest';
 import { SystemProxyManager } from './systemProxy';
 import { UpdaterService } from './updaterService';
+import { buildShareUri } from './vlessParser';
 import { XrayManager } from './xrayManager';
 import { XrayStatsClient } from './xrayStatsClient';
 
@@ -50,7 +57,9 @@ function emptyTraffic(): TrafficStatsSnapshot {
 
 export class AppController {
   private vaultState: VaultState;
+  private readonly dataDir: string;
   private readonly store: SecureVaultStore;
+  private readonly progressStore: ProgressStore;
   private readonly logger: SafeLogger;
   private readonly xrayManager: XrayManager;
   private readonly statsClient: XrayStatsClient;
@@ -92,7 +101,9 @@ export class AppController {
   }) {
     this.callbacks = options.callbacks;
     this.logger = new SafeLogger();
+    this.dataDir = options.userDataDir;
     this.store = new SecureVaultStore(options.userDataDir, options.safeStorage);
+    this.progressStore = new ProgressStore(options.userDataDir);
     this.vaultState = this.store.load();
     this.connectionMode = this.vaultState.settings.autoBestServer ? 'auto' : 'manual';
     this.fallbackTracker.setThreshold(this.vaultState.settings.fallbackFailureThreshold);
@@ -141,6 +152,7 @@ export class AppController {
     return {
       id: s.id,
       remark: s.remark,
+      protocol: s.protocol ?? 'vless',
       countryCode: s.countryCode,
       countryNameFa: s.countryNameFa,
       countryNameEn: s.countryNameEn,
@@ -173,6 +185,13 @@ export class AppController {
       selectedServerId: this.vaultState.selectedServerId,
       hasSubscriptionUrl: Boolean(this.vaultState.subscriptionUrl),
       maskedSubscriptionUrl: maskUrlForDisplay(this.vaultState.subscriptionUrl),
+      subscriptionProfiles: this.vaultState.subscriptionProfiles.map((p) => ({
+        id: p.id,
+        name: p.name,
+        maskedUrl: maskUrlForDisplay(p.url),
+        updatedAt: p.updatedAt,
+        active: p.url === this.vaultState.subscriptionUrl && Boolean(p.url),
+      })),
       servers: sortedPublic,
       userInfo: this.vaultState.userInfo,
       quotaAlert: this.quotaAlert,
@@ -521,6 +540,7 @@ export class AppController {
 
     const healthMs = Math.max(5, this.vaultState.settings.healthCheckIntervalSec) * 1000;
     this.healthTimer = setInterval(() => {
+      void this.tickAutoRefreshAndBackup();
       void this.runConnectionHealthCheck();
     }, healthMs);
   }
@@ -548,6 +568,7 @@ export class AppController {
     const dtSec = Math.max(0.2, (now - this.lastSampleTime) / 1000);
     const deltaUp = Math.max(0, res.uplinkBytes - this.lastUpTotal);
     const deltaDown = Math.max(0, res.downlinkBytes - this.lastDownTotal);
+    this.progressStore.addTraffic(deltaUp, deltaDown);
 
     const uploadBps = Math.round(deltaUp / dtSec);
     const downloadBps = Math.round(deltaDown / dtSec);
@@ -800,6 +821,14 @@ export class AppController {
         fa: 'هیچ سرور سالمی برای اتصال یا سوئیچ خودکار باقی نمانده است.',
         en: 'No healthy server left to connect or auto-switch to.',
       },
+      PROFILE_NOT_FOUND: {
+        fa: 'پروفایل اشتراک پیدا نشد.',
+        en: 'Subscription profile not found.',
+      },
+      NOT_CONNECTED: {
+        fa: 'برای تست سرعت، ابتدا اتصال را برقرار کنید.',
+        en: 'Connect first to run the speed test.',
+      },
       XRAY_BINARY_MISSING: {
         fa: 'فایل هسته Xray در مسیر برنامه یافت نشد.',
         en: 'Xray core binary was not found in app resources.',
@@ -820,6 +849,147 @@ export class AppController {
     const mapped = table[codeOrMsg];
     if (mapped) return isFa ? mapped.fa : mapped.en;
     return sanitizeLogMessage(codeOrMsg);
+  }
+
+  /** Daily local backup + periodic subscription refresh (health-tick side tasks). */
+  private async tickAutoRefreshAndBackup(): Promise<void> {
+    const now = Date.now();
+    const { autoBackupEnabled, autoRefreshSubscriptionHours } = this.vaultState.settings;
+
+    if (autoBackupEnabled && this.vaultState.servers.length > 0) {
+      const lastBackup = this.progressStore.get().lastBackupAt;
+      if (now - lastBackup >= 24 * 60 * 60 * 1000) {
+        try {
+          const payload = exportNpvsPayload(this.vaultState.servers);
+          const backupDir = `${this.dataDir}/backups`;
+          fs.mkdirSync(backupDir, { recursive: true });
+          const path = `${backupDir}/sponge-backup-${now}.npvs`;
+          fs.writeFileSync(path, payload, 'utf8');
+          this.progressStore.markBackupDone();
+          this.emitToast(
+            'success',
+            'پشتیبان خودکار ذخیره شد',
+            'Auto backup saved',
+            'نسخهٔ پشتیبان npvs در پوشهٔ backups ذخیره شد.',
+            'A local .npvs backup was saved in the backups folder.',
+          );
+        } catch (err) {
+          this.logger.warn(
+            `Auto backup failed: ${sanitizeLogMessage(err instanceof Error ? err.message : String(err))}`,
+          );
+        }
+      }
+    }
+
+    if (autoRefreshSubscriptionHours > 0 && this.vaultState.subscriptionUrl) {
+      const intervalMs = autoRefreshSubscriptionHours * 60 * 60 * 1000;
+      if (now - this.vaultState.lastSubRefreshAt >= intervalMs) {
+        await this.updateSubscription();
+        this.vaultState.lastSubRefreshAt = Date.now();
+        this.store.save(this.vaultState);
+      }
+    }
+  }
+
+  getProgress(): ProgressData {
+    return this.progressStore.get();
+  }
+
+  saveProgress(data: ProgressData): void {
+    this.progressStore.mergeUiProgress(data);
+  }
+
+  /** Download-speed test through the local proxy (the active tunnel). */
+  async speedTest(): Promise<SpeedTestResult> {
+    if (this.connectionState !== 'connected') {
+      return { ok: false, error: this.localizeError('NOT_CONNECTED') };
+    }
+    const r = await runSpeedTest(this.vaultState.settings.httpPort);
+    if (r.ok) return { ok: true, mbps: r.mbps };
+    return { ok: false, error: this.localizeError('SUBSCRIPTION_NETWORK_ERROR') };
+  }
+
+  /** Builds a share URI for the QR-code transfer (explicit user action). */
+  getShareLink(serverId: string): ShareLinkResult {
+    const found = this.vaultState.servers.find((s) => s.id === serverId);
+    if (!found) return { ok: false, error: this.localizeError('NO_SERVERS') };
+    return { ok: true, uri: buildShareUri(found) };
+  }
+
+  /** One-click diagnostics: ports, xray, proxy, latency and recent errors. */
+  runDiagnostics(): DiagnosticsReport {
+    const recentErrors = this.logger
+      .getEntries()
+      .filter((e) => e.level === 'error')
+      .map((e) => e.message)
+      .slice(-10)
+      .reverse();
+    const active = this.activeServerId
+      ? this.vaultState.servers.find((s) => s.id === this.activeServerId)
+      : undefined;
+    const latencies = [...this.metrics.values()]
+      .map((m) => m.latencyMs)
+      .filter((v): v is number => typeof v === 'number');
+    return {
+      generatedAt: Date.now(),
+      appVersion: this.updater.getStatus().currentVersion ?? 'unknown',
+      xrayAvailable: Boolean(this.xrayManager.resolveBinaryPath().binPath),
+      xrayVersion: this.xrayManager.resolveBinaryPath().version ?? null,
+      connectionState: this.connectionState,
+      connectionMode: this.connectionMode,
+      activeServerRemark: active?.remark ?? null,
+      socksPort: this.vaultState.settings.socksPort,
+      httpPort: this.vaultState.settings.httpPort,
+      systemProxyEnabled: this.vaultState.settings.enableSystemProxy,
+      serverCount: this.vaultState.servers.length,
+      healthyCount: this.vaultState.servers.filter(
+        (s) => this.metrics.get(s.id)?.healthy ?? true,
+      ).length,
+      bestLatencyMs: latencies.length > 0 ? Math.min(...latencies) : null,
+      recentErrors,
+    };
+  }
+
+  /** Adds a named subscription profile and fetches it immediately. */
+  async addSubscriptionProfile(
+    name: string,
+    url: string,
+    password?: string,
+  ): Promise<SubscriptionImportResult> {
+    const trimmed = (url || '').trim();
+    if (!trimmed) {
+      return { ok: false, error: this.localizeError('SUBSCRIPTION_URL_EMPTY') };
+    }
+    registerSecret(trimmed);
+    const id = `prof-${Date.now()}`;
+    const cleanName = name.trim() || `Profile ${this.vaultState.subscriptionProfiles.length + 1}`;
+    this.vaultState.subscriptionProfiles.push({
+      id,
+      name: cleanName,
+      url: trimmed,
+      updatedAt: Date.now(),
+    });
+    this.store.save(this.vaultState);
+    return this.updateSubscription(trimmed, password);
+  }
+
+  /** Switches to a saved subscription profile (fetch + replace servers). */
+  async activateSubscriptionProfile(
+    profileId: string,
+    password?: string,
+  ): Promise<SubscriptionImportResult> {
+    const profile = this.vaultState.subscriptionProfiles.find((p) => p.id === profileId);
+    if (!profile) return { ok: false, error: this.localizeError('PROFILE_NOT_FOUND') };
+    return this.updateSubscription(profile.url, password);
+  }
+
+  removeSubscriptionProfile(profileId: string): AppSnapshot {
+    this.vaultState.subscriptionProfiles = this.vaultState.subscriptionProfiles.filter(
+      (p) => p.id !== profileId,
+    );
+    this.store.save(this.vaultState);
+    this.emitSnapshot();
+    return this.getSnapshot();
   }
 
   async shutdown(): Promise<void> {

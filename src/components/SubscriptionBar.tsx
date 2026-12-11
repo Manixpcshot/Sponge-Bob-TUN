@@ -11,7 +11,9 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Users,
 } from 'lucide-react';
+import type { SubscriptionProfileInfo } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
 
 interface SubscriptionBarProps {
@@ -20,12 +22,16 @@ interface SubscriptionBarProps {
   maskedSubscriptionUrl: string;
   serverCount: number;
   isUpdating: boolean;
+  profiles?: SubscriptionProfileInfo[];
   onUpdateSubscription: (url?: string) => Promise<void>;
   onRevealUrl: () => Promise<string>;
   onImportFile: () => Promise<void>;
   onPasteRawText: (rawText: string) => Promise<void>;
   onExportNpvs: () => void;
   onClear: () => Promise<void>;
+  onAddProfile?: (name: string, url: string) => Promise<void>;
+  onActivateProfile?: (profileId: string) => Promise<void>;
+  onRemoveProfile?: (profileId: string) => Promise<void>;
 }
 
 export const SubscriptionBar: React.FC<SubscriptionBarProps> = ({
@@ -34,17 +40,24 @@ export const SubscriptionBar: React.FC<SubscriptionBarProps> = ({
   maskedSubscriptionUrl,
   serverCount,
   isUpdating,
+  profiles = [],
   onUpdateSubscription,
   onRevealUrl,
   onImportFile,
   onPasteRawText,
   onExportNpvs,
   onClear,
+  onAddProfile,
+  onActivateProfile,
+  onRemoveProfile,
 }) => {
   const [urlInput, setUrlInput] = useState('');
   const [isRevealed, setIsRevealed] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [showProfiles, setShowProfiles] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileUrl, setProfileUrl] = useState('');
 
   const handleToggleReveal = async () => {
     if (isRevealed) {
@@ -251,6 +264,115 @@ export const SubscriptionBar: React.FC<SubscriptionBarProps> = ({
             <span>{t.subscription.pasteConfirmBtn}</span>
           </button>
         </form>
+      )}
+
+      {/* Subscription profiles */}
+      <button
+        type="button"
+        onClick={() => setShowProfiles((v) => !v)}
+        className="w-full mt-3 rounded-xl border px-3 py-2 flex items-center justify-between text-xs font-bold cursor-pointer"
+        style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+      >
+        <span className="flex items-center gap-1.5">
+          <Users className="w-3.5 h-3.5" style={{ color: 'var(--accent-cyan)' }} />
+          {t.profiles.title}
+        </span>
+        <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>
+          {profiles.length}
+        </span>
+      </button>
+
+      {showProfiles && (
+        <div className="mt-2 space-y-2">
+          <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {t.profiles.desc}
+          </p>
+
+          {profiles.length === 0 && (
+            <div className="text-[11px] py-1.5" style={{ color: 'var(--text-muted)' }}>
+              {t.profiles.empty}
+            </div>
+          )}
+
+          {profiles.map((p) => (
+            <div
+              key={p.id}
+              className="rounded-xl border px-3 py-2 flex items-center justify-between gap-2"
+              style={{
+                backgroundColor: p.active ? 'rgba(250, 204, 21, 0.1)' : 'var(--bg-input)',
+                borderColor: p.active ? 'var(--accent-yellow)' : 'var(--border-subtle)',
+              }}
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold truncate" style={{ color: 'var(--text-primary)' }}>
+                  {p.name}
+                </div>
+                <div className="text-[10px] font-mono truncate" style={{ color: 'var(--text-muted)' }} dir="ltr">
+                  {p.maskedUrl}
+                </div>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                {!p.active && (
+                  <button
+                    type="button"
+                    onClick={() => void onActivateProfile?.(p.id)}
+                    className="px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer"
+                    style={{ backgroundColor: 'var(--accent-purple)', color: '#ffffff' }}
+                  >
+                    {t.profiles.switch}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void onRemoveProfile?.(p.id)}
+                  className="p-1.5 rounded-lg cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                  title={t.profiles.remove}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+
+          <form
+            className="flex flex-col sm:flex-row gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!profileUrl.trim()) return;
+              void onAddProfile?.(profileName, profileUrl).then(() => {
+                setProfileName('');
+                setProfileUrl('');
+              });
+            }}
+          >
+            <input
+              type="text"
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder={t.profiles.namePlaceholder}
+              className="h-9 rounded-xl text-xs border outline-none px-3 sm:w-40"
+              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <input
+              type="text"
+              value={profileUrl}
+              onChange={(e) => setProfileUrl(e.target.value)}
+              placeholder={t.profiles.urlPlaceholder}
+              className="h-9 rounded-xl text-xs border outline-none px-3 flex-1"
+              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+            <button
+              type="submit"
+              disabled={isUpdating}
+              className="h-9 px-4 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+              style={{ backgroundColor: 'var(--accent-cyan)', color: '#0f172a' }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {t.profiles.addBtn}
+            </button>
+          </form>
+        </div>
       )}
     </section>
   );

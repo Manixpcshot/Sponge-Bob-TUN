@@ -325,6 +325,25 @@ function registerIpcHandlers(): void {
   ipcMain.handle('logs:get', () => controller!.getSafeLogs());
   ipcMain.handle('logs:clear', () => controller!.clearLogs());
 
+  ipcMain.handle('progress:get', () => controller!.getProgress());
+  ipcMain.handle('progress:save', (_e, progress) => controller!.saveProgress(progress));
+  ipcMain.handle('vpn:speed-test', () => controller!.speedTest());
+  ipcMain.handle('server:share-link', (_e, serverId: string) => controller!.getShareLink(serverId));
+  ipcMain.handle('app:diagnostics', () => controller!.runDiagnostics());
+  ipcMain.handle(
+    'sub:add-profile',
+    (_e, args: { name: string; url: string; password?: string }) =>
+      controller!.addSubscriptionProfile(args.name, args.url, args.password),
+  );
+  ipcMain.handle(
+    'sub:activate-profile',
+    (_e, args: { profileId: string; password?: string }) =>
+      controller!.activateSubscriptionProfile(args.profileId, args.password),
+  );
+  ipcMain.handle('sub:remove-profile', (_e, profileId: string) =>
+    controller!.removeSubscriptionProfile(profileId),
+  );
+
   ipcMain.handle('updater:check', () => controller!.checkForUpdatesNow());
   ipcMain.handle('updater:install', () => controller!.installUpdateNow());
   ipcMain.handle('app:open-github', (_e, subpath?: string) => {

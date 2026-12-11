@@ -1,5 +1,5 @@
 use crate::types::ServerSecretRecord;
-use crate::vless_parser::{build_vless_uri_from_record, decode_base64_flexible, parse_vless_payload};
+use crate::vless_parser::{build_share_uri, decode_base64_flexible, parse_vless_payload};
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use aes_gcm::{
     aead::{Aead, KeyInit},
@@ -417,7 +417,7 @@ pub fn decode_npvs_or_subscription_payload(
 pub fn export_npvs_payload(servers: &[ServerSecretRecord], password: Option<&str>) -> String {
     let uris = servers
         .iter()
-        .map(build_vless_uri_from_record)
+        .map(build_share_uri)
         .collect::<Vec<_>>()
         .join("\n");
 

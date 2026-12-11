@@ -2,6 +2,7 @@ mod app_controller;
 mod latency;
 mod log_sanitizer;
 mod npvs_codec;
+mod progress;
 mod secure_store;
 mod subscription;
 mod system_proxy;
@@ -24,8 +25,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use types::{
     AppLanguage, AppSettingsPatch, AppSnapshot, AppToast, ConnectResult, ConnectionMode,
-    ConnectionState, ExportResult, PickMascotResult, SafeLogEntry, SubscriptionImportResult,
-    UpdateStatus, WindowControlsState,
+    ConnectionState, DiagnosticsReport, ExportResult, PickMascotResult, ProgressData,
+    SafeLogEntry, ShareLinkResult, SpeedTestResult, SubscriptionImportResult, UpdateStatus,
+    WindowControlsState,
 };
 
 #[cfg(windows)]
@@ -323,6 +325,64 @@ fn clear_logs(state: State<'_, AppRuntimeState>) {
 }
 
 #[tauri::command]
+fn get_progress(state: State<'_, AppRuntimeState>) -> ProgressData {
+    state.controller.get_progress()
+}
+
+#[tauri::command]
+fn save_progress(state: State<'_, AppRuntimeState>, progress: ProgressData) {
+    state.controller.save_progress(progress);
+}
+
+#[tauri::command]
+async fn speed_test(state: State<'_, AppRuntimeState>) -> Result<SpeedTestResult, String> {
+    Ok(state.controller.speed_test().await)
+}
+
+#[tauri::command]
+fn get_share_link(state: State<'_, AppRuntimeState>, server_id: String) -> ShareLinkResult {
+    state.controller.get_share_link(&server_id)
+}
+
+#[tauri::command]
+fn run_diagnostics(state: State<'_, AppRuntimeState>) -> DiagnosticsReport {
+    state.controller.run_diagnostics()
+}
+
+#[tauri::command]
+async fn add_subscription_profile(
+    state: State<'_, AppRuntimeState>,
+    name: String,
+    url: String,
+    password: Option<String>,
+) -> Result<SubscriptionImportResult, String> {
+    Ok(state
+        .controller
+        .add_subscription_profile(name, url, password)
+        .await)
+}
+
+#[tauri::command]
+async fn activate_subscription_profile(
+    state: State<'_, AppRuntimeState>,
+    profile_id: String,
+    password: Option<String>,
+) -> Result<SubscriptionImportResult, String> {
+    Ok(state
+        .controller
+        .activate_subscription_profile(profile_id, password)
+        .await)
+}
+
+#[tauri::command]
+fn remove_subscription_profile(
+    state: State<'_, AppRuntimeState>,
+    profile_id: String,
+) -> AppSnapshot {
+    state.controller.remove_subscription_profile(&profile_id)
+}
+
+#[tauri::command]
 async fn check_updates(state: State<'_, AppRuntimeState>) -> Result<UpdateStatus, String> {
     Ok(state.controller.check_updates().await)
 }
@@ -583,6 +643,14 @@ pub fn run() {
             pick_mascot_image,
             get_logs,
             clear_logs,
+            get_progress,
+            save_progress,
+            speed_test,
+            get_share_link,
+            run_diagnostics,
+            add_subscription_profile,
+            activate_subscription_profile,
+            remove_subscription_profile,
             check_updates,
             install_update,
             open_github_repo,

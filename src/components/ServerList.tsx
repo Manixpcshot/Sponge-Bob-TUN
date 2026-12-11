@@ -5,6 +5,7 @@ import {
   Pin,
   PinOff,
   Play,
+  QrCode,
   Search,
   Sparkles,
   Star,
@@ -27,6 +28,7 @@ interface ServerListProps {
   onConnectServer: (serverId: string) => Promise<void>;
   onTogglePin: (serverId: string) => Promise<void>;
   onProbeLatencies: () => Promise<void>;
+  onShareServer?: (serverId: string) => Promise<void>;
 }
 
 function getLatencyColor(ms: number | null, healthy: boolean): string {
@@ -49,8 +51,10 @@ export const ServerList: React.FC<ServerListProps> = ({
   onConnectServer,
   onTogglePin,
   onProbeLatencies,
+  onShareServer,
 }) => {
   const [countryFilter, setCountryFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'HEALTHY' | 'PINNED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [isTestingPing, setIsTestingPing] = useState(false);
 
@@ -75,6 +79,8 @@ export const ServerList: React.FC<ServerListProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return servers.filter((s) => {
       if (countryFilter !== 'ALL' && s.countryCode !== countryFilter) return false;
+      if (statusFilter === 'HEALTHY' && !(s.healthy && s.consecutiveFailures === 0)) return false;
+      if (statusFilter === 'PINNED' && !s.isPinned) return false;
       if (!q) return true;
       return (
         s.remark.toLowerCase().includes(q) ||
@@ -83,7 +89,7 @@ export const ServerList: React.FC<ServerListProps> = ({
         s.countryCode.toLowerCase().includes(q)
       );
     });
-  }, [servers, countryFilter, searchQuery]);
+  }, [servers, countryFilter, statusFilter, searchQuery]);
 
   // Keep pinned servers strictly on top, then sort rest by latency when available
   const sortedServers = useMemo(() => {
@@ -167,6 +173,34 @@ export const ServerList: React.FC<ServerListProps> = ({
             <span>{isTestingPing ? t.servers.testingPing : t.servers.testAllPing}</span>
           </button>
         </div>
+      </div>
+
+      {/* Status filter chips */}
+      <div className="flex items-center gap-1.5 pb-2 shrink-0">
+        {(
+          [
+            ['ALL', t.search.all],
+            ['HEALTHY', t.search.healthy],
+            ['PINNED', t.search.pinned],
+          ] as Array<['ALL' | 'HEALTHY' | 'PINNED', string]>
+        ).map(([key, label]) => {
+          const active = statusFilter === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setStatusFilter(key)}
+              className="px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer"
+              style={{
+                backgroundColor: active ? 'var(--accent-cyan)' : 'var(--bg-elevated)',
+                color: active ? '#0f172a' : 'var(--text-secondary)',
+                border: '1px solid var(--border-subtle)',
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Country Flag Filter Chips */}
@@ -343,6 +377,19 @@ export const ServerList: React.FC<ServerListProps> = ({
                   >
                     {server.latencyMs !== null ? `${server.latencyMs} ms` : server.healthy ? '—' : '✕'}
                   </span>
+
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void onShareServer?.(server.id);
+                    }}
+                    title={t.search.share}
+                    className="p-1.5 rounded-lg hover:bg-white/10 transition cursor-pointer"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                  </button>
 
                   <button
                     type="button"

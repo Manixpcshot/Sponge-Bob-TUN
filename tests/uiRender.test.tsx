@@ -102,6 +102,7 @@ describe('UI Components SSR Verification', () => {
             {
               id: 'srv-1',
               remark: 'Bikini Node 1',
+              protocol: 'vless' as const,
               countryCode: 'DE',
               countryNameFa: 'آلمان',
               countryNameEn: 'Germany',

@@ -141,6 +141,7 @@ mod tests {
         PublicServerInfo {
             id: id.to_string(),
             remark: id.to_string(),
+            protocol: "vless".to_string(),
             country_code: "??".to_string(),
             country_name_fa: "نامشخص".to_string(),
             country_name_en: "Unknown".to_string(),
