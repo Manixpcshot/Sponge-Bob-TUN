@@ -184,7 +184,7 @@ impl XrayManager {
         let Some(bin_path) =
             resolve_or_extract_xray_binary(&self.data_dir, self.resource_dir.as_deref())
         else {
-            return Err("Xray core binary not found (resources/bin/win32/xray.exe)".to_string());
+            return Err("XRAY_BINARY_MISSING".to_string());
         };
 
         register_secret(&server.address);
@@ -262,6 +262,7 @@ impl XrayManager {
 
         // Wait up to 4.5s for SOCKS5 port to begin listening cleanly
         let deadline = Instant::now() + Duration::from_millis(4500);
+        let mut ready = false;
         while Instant::now() < deadline {
             if !self.is_running() {
                 return Err("Xray exited prematurely during startup".to_string());
@@ -272,9 +273,17 @@ impl XrayManager {
             )
             .is_ok()
             {
+                ready = true;
                 break;
             }
             std::thread::sleep(Duration::from_millis(120));
+        }
+
+        if !ready {
+            // The proxy never started listening: tear the child down and surface the
+            // failure instead of pretending the tunnel is up (parity with Electron).
+            self.stop();
+            return Err("XRAY_STARTUP_TIMEOUT".to_string());
         }
 
         Ok(())

@@ -349,6 +349,14 @@ impl AppController {
                 "هیچ سرور سالمی برای اتصال یا سوئیچ خودکار باقی نمانده است.",
                 "No healthy server left to connect or auto-switch to.",
             )),
+            "XRAY_BINARY_MISSING" => Some((
+                "فایل هسته Xray در مسیر برنامه یافت نشد.",
+                "Xray core binary was not found in app resources.",
+            )),
+            "XRAY_STARTUP_TIMEOUT" => Some((
+                "اجرای پروکسی محلی Xray با خطا یا تأخیر مواجه شد.",
+                "Xray local proxy failed to start in time.",
+            )),
             _ => None,
         };
         if let Some((fa, en)) = mapped {
@@ -670,6 +678,7 @@ impl AppController {
             g.vault.selected_server_id = None;
             g.vault.user_info = None;
             g.quota_alert = None;
+            g.error_message = None;
             g.metrics.clear();
             self.store.save(&g.vault);
         }
@@ -845,6 +854,7 @@ impl AppController {
             },
             Err(err) => {
                 let clean = self.localize_error(&err);
+                self.xray.stop();
                 let _ = self.system_proxy.disable_and_restore();
                 {
                     let mut g = self.state.lock().unwrap();
@@ -955,7 +965,17 @@ impl AppController {
             let now = now_millis();
             let dt_sec = ((now - g.last_sample_ms) as f64 / 1000.0).max(0.2);
 
-            if delta.uplink_bytes >= g.last_up_total || delta.downlink_bytes >= g.last_down_total {
+            let counter_reset =
+                delta.uplink_bytes < g.last_up_total || delta.downlink_bytes < g.last_down_total;
+            if counter_reset {
+                // Counters were reset (e.g. Xray restarted) — re-baseline without
+                // emitting bogus deltas so the chart cannot freeze on stale rates.
+                g.last_sample_ms = now;
+                g.last_up_total = delta.uplink_bytes;
+                g.last_down_total = delta.downlink_bytes;
+                g.traffic.upload_bps = 0;
+                g.traffic.download_bps = 0;
+            } else {
                 let d_up = delta.uplink_bytes.saturating_sub(g.last_up_total);
                 let d_down = delta.downlink_bytes.saturating_sub(g.last_down_total);
                 let up_bps = (d_up as f64 / dt_sec).round() as u64;
