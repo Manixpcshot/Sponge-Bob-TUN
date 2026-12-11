@@ -335,8 +335,8 @@ fn save_progress(state: State<'_, AppRuntimeState>, progress: ProgressData) {
 }
 
 #[tauri::command]
-async fn speed_test(state: State<'_, AppRuntimeState>) -> SpeedTestResult {
-    state.controller.speed_test().await
+async fn speed_test(state: State<'_, AppRuntimeState>) -> Result<SpeedTestResult, String> {
+    Ok(state.controller.speed_test().await)
 }
 
 #[tauri::command]
@@ -355,11 +355,11 @@ async fn add_subscription_profile(
     name: String,
     url: String,
     password: Option<String>,
-) -> SubscriptionImportResult {
-    state
+) -> Result<SubscriptionImportResult, String> {
+    Ok(state
         .controller
         .add_subscription_profile(name, url, password)
-        .await
+        .await)
 }
 
 #[tauri::command]
@@ -367,11 +367,11 @@ async fn activate_subscription_profile(
     state: State<'_, AppRuntimeState>,
     profile_id: String,
     password: Option<String>,
-) -> SubscriptionImportResult {
-    state
+) -> Result<SubscriptionImportResult, String> {
+    Ok(state
         .controller
         .activate_subscription_profile(profile_id, password)
-        .await
+        .await)
 }
 
 #[tauri::command]
