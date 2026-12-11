@@ -1,5 +1,14 @@
 export type AppLanguage = 'fa' | 'en';
-export type AppTheme = 'obsidian' | 'bikinibottom' | 'sunset' | 'lagoon' | 'bubblegum' | 'starlight';
+export type AppTheme =
+  | 'obsidian'
+  | 'bikinibottom'
+  | 'sunset'
+  | 'lagoon'
+  | 'bubblegum'
+  | 'starlight'
+  | 'custom';
+
+export type ProtocolKind = 'vless' | 'vmess' | 'trojan' | 'ss';
 
 export type ConnectionState =
   | 'disconnected'
@@ -26,11 +35,18 @@ export interface SubscriptionUserInfo {
  */
 export interface ServerSecretRecord {
   id: string; // SHA-256 derived opaque ID
+  protocol: ProtocolKind;
   remark: string;
   address: string;
   port: number;
   uuid: string;
   encryption: string;
+  /** Trojan / Shadowsocks password (never leaves the vault). */
+  password?: string;
+  /** VMess alterId (0 = modern AEAD). */
+  alterId?: number;
+  /** Shadowsocks cipher method. */
+  method?: string;
   flow?: string;
   network: 'tcp' | 'ws' | 'grpc' | 'http' | 'h2' | 'httpupgrade' | 'splithttp' | 'xhttp' | 'kcp' | 'quic';
   security: 'none' | 'tls' | 'reality';
@@ -61,6 +77,7 @@ export interface ServerSecretRecord {
 export interface PublicServerInfo {
   id: string;
   remark: string;
+  protocol: ProtocolKind;
   countryCode: string;
   countryNameFa: string;
   countryNameEn: string;
@@ -100,6 +117,16 @@ export interface QuotaAlertState {
   totalBytes: number;
 }
 
+export interface CustomThemeColors {
+  bgApp: string;
+  bgSurface: string;
+  bgElevated: string;
+  textPrimary: string;
+  accentYellow: string;
+  accentPurple: string;
+  accentCyan: string;
+}
+
 export interface AppSettings {
   language: AppLanguage;
   theme: AppTheme;
@@ -116,6 +143,16 @@ export interface AppSettings {
   minimizeToTrayOnClose: boolean;
   customSpongeMascotDataUrl: string | null;
   customCrabMascotDataUrl: string | null;
+  /** Play cozy UI sound effects (bubble pops, chimes). */
+  soundEffects: boolean;
+  /** Full desktop UI or the minimal one-button mode. */
+  uiMode: 'full' | 'simple';
+  /** Auto-refresh the active subscription every N hours (0 = off). */
+  autoRefreshSubscriptionHours: number;
+  /** Periodic local .npvs backups into the data dir. */
+  autoBackupEnabled: boolean;
+  /** User-designed custom theme colors (used when theme === 'custom'). */
+  customTheme: CustomThemeColors | null;
 }
 
 export interface UpdateStatus {
@@ -134,6 +171,7 @@ export interface AppSnapshot {
   selectedServerId: string | null;
   hasSubscriptionUrl: boolean;
   maskedSubscriptionUrl: string;
+  subscriptionProfiles: SubscriptionProfileInfo[];
   servers: PublicServerInfo[];
   userInfo: SubscriptionUserInfo | null;
   quotaAlert: QuotaAlertState | null;
@@ -170,4 +208,58 @@ export interface SafeLogEntry {
 export interface WindowControlsState {
   isMaximized: boolean;
   isFullScreen: boolean;
+}
+
+/** Persisted player progress (achievements, missions, jellyfish records, traffic history). */
+export interface TrafficDayPoint {
+  date: string; // YYYY-MM-DD
+  uploadBytes: number;
+  downloadBytes: number;
+}
+
+export interface ProgressData {
+  bestJellyScore: number;
+  totalJellyCatches: number;
+  achievements: string[];
+  missionsDate: string; // YYYY-MM-DD
+  missionsDone: string[];
+  trafficHistory: TrafficDayPoint[];
+  lastBackupAt: number;
+}
+
+export interface SubscriptionProfileInfo {
+  id: string;
+  name: string;
+  maskedUrl: string;
+  updatedAt: number;
+  active: boolean;
+}
+
+export interface DiagnosticsReport {
+  generatedAt: number;
+  appVersion: string;
+  xrayAvailable: boolean;
+  xrayVersion: string | null;
+  connectionState: ConnectionState;
+  connectionMode: ConnectionMode;
+  activeServerRemark: string | null;
+  socksPort: number;
+  httpPort: number;
+  systemProxyEnabled: boolean;
+  serverCount: number;
+  healthyCount: number;
+  bestLatencyMs: number | null;
+  recentErrors: string[];
+}
+
+export interface SpeedTestResult {
+  ok: boolean;
+  mbps?: number;
+  error?: string;
+}
+
+export interface ShareLinkResult {
+  ok: boolean;
+  uri?: string;
+  error?: string;
 }

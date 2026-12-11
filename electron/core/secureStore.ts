@@ -4,8 +4,17 @@ import path from 'node:path';
 import type { AppSettings, ServerSecretRecord, SubscriptionUserInfo } from '../types';
 import { registerSecret, registerSecretsFromServers } from './logSanitizer';
 
+export interface SubscriptionProfileRecord {
+  id: string;
+  name: string;
+  url: string;
+  updatedAt: number;
+}
+
 export interface VaultState {
   subscriptionUrl: string;
+  subscriptionProfiles: SubscriptionProfileRecord[];
+  lastSubRefreshAt: number;
   servers: ServerSecretRecord[];
   pinnedIds: string[];
   selectedServerId: string | null;
@@ -35,11 +44,18 @@ export const DEFAULT_SETTINGS: AppSettings = {
   minimizeToTrayOnClose: true,
   customSpongeMascotDataUrl: null,
   customCrabMascotDataUrl: null,
+  soundEffects: false,
+  uiMode: 'full',
+  autoRefreshSubscriptionHours: 0,
+  autoBackupEnabled: false,
+  customTheme: null,
 };
 
 export function createDefaultVaultState(): VaultState {
   return {
     subscriptionUrl: '',
+    subscriptionProfiles: [],
+    lastSubRefreshAt: 0,
     servers: [],
     pinnedIds: [],
     selectedServerId: null,
@@ -115,7 +131,11 @@ export class SecureVaultStore {
       const parsed = JSON.parse(plainJson) as Partial<VaultState>;
       const merged: VaultState = {
         subscriptionUrl: typeof parsed.subscriptionUrl === 'string' ? parsed.subscriptionUrl : '',
-        servers: Array.isArray(parsed.servers) ? parsed.servers : [],
+        subscriptionProfiles: Array.isArray(parsed.subscriptionProfiles)
+          ? parsed.subscriptionProfiles
+          : [],
+        lastSubRefreshAt: typeof parsed.lastSubRefreshAt === 'number' ? parsed.lastSubRefreshAt : 0,
+        servers: Array.isArray(parsed.servers) ? parsed.servers.map((s) => ({ ...s, protocol: s.protocol || ('vless' as const) })) : [],
         pinnedIds: Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : [],
         selectedServerId: typeof parsed.selectedServerId === 'string' ? parsed.selectedServerId : null,
         userInfo: parsed.userInfo ?? null,

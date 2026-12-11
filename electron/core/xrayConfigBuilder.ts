@@ -96,6 +96,82 @@ export function buildXrayLocalProxyConfig({ server, settings, apiPort }: XrayBui
     userObj.flow = server.flow;
   }
 
+  // Proxy outbound — per-protocol settings (VLESS / VMess / Trojan / Shadowsocks)
+  const protocol = server.protocol || 'vless';
+  let proxyOutbound: Record<string, unknown>;
+  if (protocol === 'vmess') {
+    proxyOutbound = {
+      tag: 'proxy',
+      protocol: 'vmess',
+      settings: {
+        vnext: [
+          {
+            address: server.address,
+            port: server.port,
+            users: [
+              {
+                id: server.uuid,
+                alterId: server.alterId ?? 0,
+                security:
+                  server.encryption && server.encryption !== 'none' ? server.encryption : 'auto',
+                level: 0,
+              },
+            ],
+          },
+        ],
+      },
+      streamSettings,
+    };
+  } else if (protocol === 'trojan') {
+    proxyOutbound = {
+      tag: 'proxy',
+      protocol: 'trojan',
+      settings: {
+        servers: [
+          {
+            address: server.address,
+            port: server.port,
+            password: server.password || server.uuid,
+            level: 0,
+          },
+        ],
+      },
+      streamSettings,
+    };
+  } else if (protocol === 'ss') {
+    proxyOutbound = {
+      tag: 'proxy',
+      protocol: 'shadowsocks',
+      settings: {
+        servers: [
+          {
+            address: server.address,
+            port: server.port,
+            method: server.method || 'aes-256-gcm',
+            password: server.password || '',
+            level: 0,
+          },
+        ],
+      },
+      streamSettings,
+    };
+  } else {
+    proxyOutbound = {
+      tag: 'proxy',
+      protocol: 'vless',
+      settings: {
+        vnext: [
+          {
+            address: server.address,
+            port: server.port,
+            users: [userObj],
+          },
+        ],
+      },
+      streamSettings,
+    };
+  }
+
   const rules: Array<Record<string, unknown>> = [
     {
       type: 'field',
@@ -181,20 +257,7 @@ export function buildXrayLocalProxyConfig({ server, settings, apiPort }: XrayBui
       },
     ],
     outbounds: [
-      {
-        tag: 'proxy',
-        protocol: 'vless',
-        settings: {
-          vnext: [
-            {
-              address: server.address,
-              port: server.port,
-              users: [userObj],
-            },
-          ],
-        },
-        streamSettings,
-      },
+      proxyOutbound,
       {
         tag: 'direct',
         protocol: 'freedom',
