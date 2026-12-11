@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type {
   AppSettings,
   AppSnapshot,
@@ -18,18 +19,36 @@ import { QuotaCard } from './components/QuotaCard';
 import { ServerList } from './components/ServerList';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ProgressPanel } from './components/ProgressPanel';
-import { QrModal } from './components/QrModal';
+const QrModal = React.lazy(() => import('./components/QrModal'));
 import { SpeedTestCard } from './components/SpeedTestCard';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { OnboardingTour } from './components/OnboardingTour';
 import { SimpleMode } from './components/SimpleMode';
 import { MiniBar } from './components/MiniBar';
 import { FriendMascots } from './components/Mascots';
+import { CommandPalette, type PaletteGroup } from './components/CommandPalette';
+import {
+  Gauge,
+  Globe,
+  LayoutGrid,
+  Languages,
+  Map,
+  Minimize2,
+  Moon,
+  Power,
+  Server,
+  Settings,
+  Stethoscope,
+  Sun,
+  Terminal,
+  Volume2,
+} from 'lucide-react';
 import {
   defaultProgress,
   completeMission,
   earnAchievements,
   achievementForSignal,
+  recordSpeedTest,
 } from './progress';
 import { setSoundEnabled, playBubble, playChime, playWhoosh } from './sounds';
 import type { CustomThemeColors, ProgressData } from '../electron/types';
@@ -68,6 +87,7 @@ export function App() {
     () => window.localStorage.getItem('sbt_mini_bar') === '1',
   );
   const [qrShare, setQrShare] = useState<{ uri: string; serverName: string } | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const prevConnectedRef = useRef(false);
   const tourCheckedRef = useRef(false);
 
@@ -408,6 +428,9 @@ export function App() {
       };
       const missionId = missionMap[type];
       let next = missionId ? completeMission(base, missionId) : base;
+      if (type === 'speed' && (extra ?? 0) > 0) {
+        next = recordSpeedTest(next, extra ?? 0, Date.now());
+      }
 
       // build achievement signals
       const ids: string[] = [];
@@ -507,6 +530,25 @@ export function App() {
     }
   }, [snapshot]);
 
+  // ---- Global keyboard shortcuts ----
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && snapshot) {
+        e.preventDefault();
+        void (snapshot.connectionState === 'connected'
+          ? bridge.disconnect()
+          : bridge.connect());
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [snapshot]);
+
   const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
     if (patch.theme && patch.theme !== settings.theme) {
       recordEvent('theme');
@@ -514,6 +556,169 @@ export function App() {
     const next = await bridge.updateSettings(patch);
     setSnapshot(next);
   };
+
+  // ---- Command palette actions (Ctrl+K) ----
+  const paletteGroups: PaletteGroup[] = [
+    {
+      label: t.palette.actions,
+      commands: [
+        {
+          id: 'toggle-connection',
+          label: snapshot.connectionState === 'connected' ? t.palette.disconnect : t.palette.connect,
+          section: 'actions',
+          icon: Power,
+          onRun: () => {
+            void (snapshot.connectionState === 'connected'
+              ? bridge.disconnect()
+              : bridge.connect());
+          },
+        },
+        {
+          id: 'goto-connection',
+          label: t.palette.gotoConnection,
+          section: 'actions',
+          icon: Globe,
+          onRun: () => setActiveSection('connection'),
+        },
+        {
+          id: 'goto-configs',
+          label: t.palette.gotoConfigs,
+          section: 'actions',
+          icon: Server,
+          onRun: () => setActiveSection('configs'),
+        },
+        {
+          id: 'goto-console',
+          label: t.palette.gotoConsole,
+          section: 'actions',
+          icon: Terminal,
+          onRun: () => setActiveSection('console'),
+        },
+        {
+          id: 'goto-world',
+          label: t.palette.gotoWorld,
+          section: 'actions',
+          icon: Map,
+          onRun: () => setActiveSection('bikinibottom'),
+        },
+        {
+          id: 'goto-settings',
+          label: t.palette.gotoSettings,
+          section: 'actions',
+          icon: Settings,
+          onRun: () => setActiveSection('settings'),
+        },
+        {
+          id: 'toggle-theme',
+          label: t.palette.toggleTheme,
+          section: 'actions',
+          icon: isDayTheme(settings.theme) ? Moon : Sun,
+          onRun: () =>
+            void handleUpdateSettings({
+              theme: isDayTheme(settings.theme) ? 'obsidian' : 'bikinibottom',
+            }),
+        },
+        {
+          id: 'toggle-language',
+          label: t.palette.toggleLanguage,
+          section: 'actions',
+          icon: Languages,
+          onRun: () =>
+            void handleUpdateSettings({
+              language: settings.language === 'fa' ? 'en' : 'fa',
+            }),
+        },
+        {
+          id: 'toggle-sound',
+          label: t.palette.toggleSound,
+          section: 'actions',
+          icon: Volume2,
+          onRun: () => void handleUpdateSettings({ soundEffects: !settings.soundEffects }),
+        },
+        {
+          id: 'toggle-simple',
+          label: t.palette.toggleSimple,
+          section: 'actions',
+          icon: LayoutGrid,
+          onRun: () =>
+            void handleUpdateSettings({
+              uiMode: settings.uiMode === 'simple' ? 'full' : 'simple',
+            }),
+        },
+        {
+          id: 'toggle-mini',
+          label: t.palette.toggleMini,
+          section: 'actions',
+          icon: Minimize2,
+          onRun: () =>
+            setMiniBarActive((v) => {
+              window.localStorage.setItem('sbt_mini_bar', v ? '0' : '1');
+              return !v;
+            }),
+        },
+        {
+          id: 'run-speed',
+          label: t.palette.speedTest,
+          section: 'actions',
+          icon: Gauge,
+          onRun: () => {
+            setActiveSection('connection');
+            void bridge.speedTest().then((r) => {
+              if (r.ok && (r.mbps ?? 0) > 0) {
+                recordEvent('speed', r.mbps);
+                pushToast({
+                  id: `${Date.now()}-palspeed`,
+                  level: 'success',
+                  title: t.speed.title,
+                  message: `${r.mbps?.toFixed(1)} Mbps`,
+                });
+              } else {
+                pushToast({
+                  id: `${Date.now()}-palspeedfail`,
+                  level: 'error',
+                  title: t.speed.title,
+                  message: r.error ?? t.connection.error,
+                });
+              }
+            });
+          },
+        },
+        {
+          id: 'run-diagnostics',
+          label: t.palette.diagnostics,
+          section: 'actions',
+          icon: Stethoscope,
+          onRun: () => setActiveSection('console'),
+        },
+        {
+          id: 'test-ping',
+          label: t.palette.testPing,
+          section: 'actions',
+          icon: Gauge,
+          onRun: () => {
+            setActiveSection('configs');
+            void bridge.probeLatencies().then(async () => {
+              setSnapshot(await bridge.getSnapshot());
+            });
+          },
+        },
+      ],
+    },
+    {
+      label: t.palette.servers,
+      commands: snapshot.servers.map((s) => ({
+        id: `srv-${s.id}`,
+        label: s.remark,
+        hint: `${isFa ? s.countryNameFa : s.countryNameEn}${s.latencyMs != null ? ` · ${s.latencyMs}ms` : ''}`,
+        section: 'servers',
+        icon: Server,
+        onRun: () => {
+          setActiveSection('connection');
+          void bridge.connect('manual', s.id);
+        },
+      })),
+    },
+  ];
 
   return (
     <div
@@ -602,7 +807,15 @@ export function App() {
               }}
             />
           ) : (
-          <>
+          <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeSection}
+            className="flex-1 min-h-0 flex flex-col gap-3"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+          >
           {activeSection === 'connection' && (
             <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto">
               <ConnectionHero
@@ -639,6 +852,7 @@ export function App() {
               <SpeedTestCard
                 t={t}
                 connected={snapshot.connectionState === 'connected'}
+                history={progress?.speedHistory ?? []}
                 onRun={async () => {
                   const result = await bridge.speedTest();
                   if (result.ok && (result.mbps ?? 0) > 0) {
@@ -875,19 +1089,29 @@ export function App() {
               }}
             />
           )}
-          </>
+          </motion.div>
+          </AnimatePresence>
           )}
         </main>
       </div>
 
-      {qrShare && (
-        <QrModal
-          t={t}
-          uri={qrShare.uri}
-          serverRemark={qrShare.serverName}
-          onClose={() => setQrShare(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {qrShare && (
+          <QrModal
+            t={t}
+            uri={qrShare.uri}
+            serverRemark={qrShare.serverName}
+            onClose={() => setQrShare(null)}
+          />
+        )}
+      </Suspense>
+
+      <CommandPalette
+        t={t}
+        open={paletteOpen}
+        groups={paletteGroups}
+        onClose={() => setPaletteOpen(false)}
+      />
 
       {showTour && (
         <OnboardingTour

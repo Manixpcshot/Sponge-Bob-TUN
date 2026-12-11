@@ -75,3 +75,5 @@ export const QrModal: React.FC<QrModalProps> = ({ t, uri, serverRemark, onClose 
     </div>
   );
 };
+
+export default QrModal;
