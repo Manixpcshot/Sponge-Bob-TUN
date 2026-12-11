@@ -14,48 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  debug-xray-download:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
-      - name: Download Xray-core Windows x64 binary (debug mirror of release.yml)
-        shell: pwsh
-        run: |
-          node scripts/download-xray.mjs --platform win32 --arch x64
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "::error title=debug-xray::download-xray.mjs exited $LASTEXITCODE"
-            Write-Host "GITHUB_TOKEN set: $([bool]$env:GITHUB_TOKEN)"
-            Write-Host "node: $(node --version)"
-            $rel = Invoke-RestMethod -Headers @{ 'User-Agent'='debug'; 'Accept'='application/vnd.github+json' } -Uri 'https://api.github.com/repos/XTLS/Xray-core/releases/latest'
-            Write-Host "xray latest: $($rel.tag_name)"
-            $a = $rel.assets | Where-Object { $_.name -eq 'Xray-windows-64.zip' }
-            Write-Host "asset id=$($a.id) size=$($a.size) state=$($a.state)"
-            Write-Host "asset url: $($a.browser_download_url)"
-            $zipPath = Join-Path $env:RUNNER_TEMP 'Xray-windows-64.zip'
-            Invoke-WebRequest -Uri $a.browser_download_url -OutFile $zipPath -UserAgent 'debug'
-            $actual = (Get-FileHash -Algorithm SHA256 $zipPath).Hash.ToLower()
-            Write-Host "::notice title=debug-xray::downloaded size=$((Get-Item $zipPath).Length) sha256=$actual"
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-            $names = @($zip.Entries | ForEach-Object { "$($_.FullName):$($_.Length)" })
-            Write-Host "::notice title=zip-entries::count=$($names.Count) :: $($names -join ' || ')"
-            $zip.Dispose()
-            $dest = Join-Path $env:RUNNER_TEMP 'xray-extract-test'
-            if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-            Expand-Archive -Path $zipPath -DestinationPath $dest -Force
-            Get-ChildItem -Recurse $dest | ForEach-Object {
-              Write-Host "::notice title=extracted::$($_.FullName.Replace($dest,'')) | len=$($_.Length)"
-            }
-            exit 1
-          }
-
   verify-node-ui:
     runs-on: ubuntu-latest
     steps:
