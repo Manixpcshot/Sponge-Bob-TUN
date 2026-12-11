@@ -14,6 +14,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  debug-tauri-nsis:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - run: npm run build:renderer
+      - name: Env diagnostics
+        shell: pwsh
+        run: |
+          $mk = Get-Command makensis -ErrorAction SilentlyContinue
+          $tc = Test-Path (Join-Path $env:LOCALAPPDATA 'tauri')
+          Write-Host "::notice title=env::makensis=$(if($mk){$mk.Source}else{'NOT-IN-PATH'}) | tauri-cache=$tc"
+          $info = (npx tauri info 2>&1 | Out-String)
+          Write-Host "::notice title=tauri-info::$($info.Substring(0, [Math]::Min(1200, $info.Length)))"
+      - name: cargo build --release (isolate compile)
+        shell: pwsh
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error title=cargo::cargo build --release failed $LASTEXITCODE"; exit $LASTEXITCODE }
+      - name: npx tauri build --bundles nsis (capture tail)
+        shell: pwsh
+        run: |
+          $out = & npx tauri build --bundles nsis --ci 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) {
+            $tail = ($out -split "`n" | Select-Object -Last 30) -join " ||| "
+            for ($i = 0; $i -lt $tail.Length; $i += 350) {
+              Write-Host "::error title=tauri-tail::$($tail.Substring($i, [Math]::Min(350, $tail.Length - $i)))"
+            }
+            exit $code
+          }
+
   verify-node-ui:
     runs-on: ubuntu-latest
     steps:
