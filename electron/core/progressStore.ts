@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ProgressData, TrafficDayPoint } from '../types';
+import type { ProgressData, SpeedTestRecord, TrafficDayPoint } from '../types';
 
 function todayString(): string {
   return new Date().toISOString().slice(0, 10);
@@ -24,6 +24,7 @@ export class ProgressStore {
       missionsDate: '',
       missionsDone: [],
       trafficHistory: [],
+      speedHistory: [],
       lastBackupAt: 0,
     };
     try {
@@ -37,6 +38,11 @@ export class ProgressStore {
           missionsDate: typeof parsed.missionsDate === 'string' ? parsed.missionsDate : '',
           missionsDone: Array.isArray(parsed.missionsDone) ? parsed.missionsDone : [],
           trafficHistory: Array.isArray(parsed.trafficHistory) ? parsed.trafficHistory : [],
+          speedHistory: Array.isArray(parsed.speedHistory)
+            ? (parsed.speedHistory as SpeedTestRecord[]).filter(
+                (r) => typeof r?.at === 'number' && typeof r?.mbps === 'number',
+              )
+            : [],
           lastBackupAt: typeof parsed.lastBackupAt === 'number' ? parsed.lastBackupAt : 0,
         };
       }
@@ -56,6 +62,7 @@ export class ProgressStore {
     this.data.achievements = incoming.achievements;
     this.data.missionsDate = incoming.missionsDate;
     this.data.missionsDone = incoming.missionsDone;
+    this.data.speedHistory = Array.isArray(incoming.speedHistory) ? incoming.speedHistory : [];
     this.persist();
   }
 

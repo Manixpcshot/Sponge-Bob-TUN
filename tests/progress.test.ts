@@ -7,6 +7,7 @@ import {
   defaultProgress,
   earnAchievements,
   missionsForDate,
+  recordSpeedTest,
 } from '../src/progress';
 
 describe('progress: achievements and daily missions', () => {
@@ -55,5 +56,16 @@ describe('progress: achievements and daily missions', () => {
     p = earnAchievements(p, ['first-connect', 'diagnostics']);
     p = earnAchievements(p, ['first-connect']);
     expect(p.achievements).toEqual(['first-connect', 'diagnostics']);
+  });
+
+  it('records speed history newest first with a cap of 20', () => {
+    let p = defaultProgress();
+    expect(p.speedHistory).toEqual([]);
+    for (let i = 1; i <= 25; i++) {
+      p = recordSpeedTest(p, i * 10, 1000 + i);
+    }
+    expect(p.speedHistory).toHaveLength(20);
+    expect(p.speedHistory[0].mbps).toBe(250); // newest first
+    expect(p.speedHistory[19].mbps).toBe(60);
   });
 });
