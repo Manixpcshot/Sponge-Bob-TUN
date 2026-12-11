@@ -120,13 +120,64 @@ function extractZip(zipPath, targetDir) {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`,
+        // $ErrorActionPreference=Stop so Expand-Archive failures throw instead of exiting 0
+        `$ErrorActionPreference='Stop'; Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`,
       ],
       { stdio: 'inherit' },
     );
   } else {
     execFileSync('unzip', ['-o', zipPath, '-d', targetDir], { stdio: 'inherit' });
   }
+}
+
+/** Best-effort list of archive entry names (for diagnostics). */
+function listZipEntries(zipPath) {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `Add-Type -AssemblyName System.IO.Compression.FileSystem; ([System.IO.Compression.ZipFile]::OpenRead('${zipPath.replace(/'/g, "''")}')).Entries | ForEach-Object { $_.FullName }`,
+        ],
+        { encoding: 'utf8' },
+      );
+      return out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    }
+    const out = execFileSync('unzip', ['-Z1', zipPath], { encoding: 'utf8' });
+    return out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Depth-limited recursive search for a file name (case-insensitive). */
+function findFileRecursive(dir, fileName, maxDepth = 4) {
+  const wanted = fileName.toLowerCase();
+  const walk = (d, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+    for (const ent of entries) {
+      const p = path.join(d, ent.name);
+      if (ent.isFile() && ent.name.toLowerCase() === wanted) return p;
+    }
+    if (depth > 0) {
+      for (const ent of entries) {
+        if (ent.isDirectory()) {
+          const found = walk(path.join(d, ent.name), depth - 1);
+          if (found) return found;
+        }
+      }
+    }
+    return null;
+  };
+  return walk(dir, 0);
 }
 
 async function main() {
@@ -183,9 +234,19 @@ async function main() {
 
     extractZip(zipPath, outDir);
 
-    // Keep xray binary (and optional geo dat files if small/useful, though we avoid depending on them)
-    if (!fs.existsSync(binPath)) {
-      throw new Error(`Expected extracted binary at ${binPath}`);
+    // Keep xray binary (and optional geo dat files if small/useful, though we avoid depending on them).
+    // Tolerate upstream archive layout drift (nested folder, ./ prefixes): find the binary
+    // anywhere under outDir and normalize it to the expected location.
+    let foundBin = fs.existsSync(binPath) ? binPath : findFileRecursive(outDir, binName);
+    if (!foundBin) {
+      const entries = listZipEntries(zipPath);
+      throw new Error(
+        `Extracted archive has no ${binName} under ${outDir}. ` +
+          `Zip entries (${entries.length}): ${entries.slice(0, 40).join(' | ') || 'unavailable'}`,
+      );
+    }
+    if (path.resolve(foundBin) !== path.resolve(binPath)) {
+      fs.renameSync(foundBin, binPath);
     }
     if (platform !== 'win32') {
       fs.chmodSync(binPath, 0o755);
