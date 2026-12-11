@@ -126,6 +126,11 @@ describe('UI Components SSR Verification', () => {
       expect(normalizedWorldHtml).toContain(t.world.jellyTitle);
       expect(normalizedWorldHtml).toContain('Bikini Node 1 (65 ms)');
 
+      // Cozy corners gallery renders in the world section
+      expect(normalizedWorldHtml).toContain(t.world.cozyTitle);
+      expect(normalizedWorldHtml).toContain(t.world.cozyLivingroom);
+      expect(normalizedWorldHtml).toContain(t.world.cozyTeaHouse);
+
       const dayBgHtml = renderToStaticMarkup(
         <BubbleBackground theme="bikinibottom" connectionState="connected" />,
       );
@@ -139,6 +144,17 @@ describe('UI Components SSR Verification', () => {
       );
       expect(nightBgHtml).toContain('flower-cloud-anim');
       expect(nightBgHtml).toContain('bikini-bottom-scene.webp');
+
+      // New themes follow the shared day/night mapping
+      const lagoonBgHtml = renderToStaticMarkup(
+        <BubbleBackground theme="lagoon" connectionState="connected" />,
+      );
+      expect(lagoonBgHtml).toContain('bikini-bottom-day.webp');
+
+      const starBgHtml = renderToStaticMarkup(
+        <BubbleBackground theme="starlight" connectionState="connected" />,
+      );
+      expect(starBgHtml).toContain('bikini-bottom-scene.webp');
 
       const subBarHtml = renderToStaticMarkup(
         <SubscriptionBar

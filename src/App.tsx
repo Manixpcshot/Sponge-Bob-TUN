@@ -7,6 +7,7 @@ import type {
   WindowControlsState,
 } from '../electron/types';
 import { getSpongeBridge } from './bridge';
+import { isDayTheme } from './theme';
 import { BandwidthChart } from './components/BandwidthChart';
 import { BikiniBottomWorld } from './components/BikiniBottomWorld';
 import { BubbleBackground } from './components/BubbleBackground';
@@ -366,7 +367,7 @@ export function App() {
         updateStatus={snapshot.updateStatus}
         onToggleTheme={() =>
           void handleUpdateSettings({
-            theme: settings.theme === 'obsidian' ? 'bikinibottom' : 'obsidian',
+            theme: isDayTheme(settings.theme) ? 'obsidian' : 'bikinibottom',
           })
         }
         onToggleLanguage={() =>

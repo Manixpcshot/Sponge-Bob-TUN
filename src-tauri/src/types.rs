@@ -13,6 +13,10 @@ pub enum AppLanguage {
 pub enum AppTheme {
     Obsidian,
     Bikinibottom,
+    Sunset,
+    Lagoon,
+    Bubblegum,
+    Starlight,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

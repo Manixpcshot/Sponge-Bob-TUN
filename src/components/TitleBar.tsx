@@ -16,6 +16,7 @@ import type {
   WindowControlsState,
 } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
+import { isDayTheme } from '../theme';
 import appIconImg from '@/assets/app-icon.png';
 
 interface TitleBarProps {
@@ -54,7 +55,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     updateStatus.stage === 'downloading' ||
     updateStatus.stage === 'downloaded';
 
-  const isDay = theme === 'bikinibottom';
+  const isDay = isDayTheme(theme);
 
   return (
     <header

@@ -1,5 +1,5 @@
 export type AppLanguage = 'fa' | 'en';
-export type AppTheme = 'obsidian' | 'bikinibottom';
+export type AppTheme = 'obsidian' | 'bikinibottom' | 'sunset' | 'lagoon' | 'bubblegum' | 'starlight';
 
 export type ConnectionState =
   | 'disconnected'

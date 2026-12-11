@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import type { AppTheme, ConnectionState } from '../../electron/types';
+import { isDayTheme } from '../theme';
 import bikiniBottomDayImg from '@/assets/bikini-bottom-day.webp';
 import bikiniBottomSceneImg from '@/assets/bikini-bottom-scene.webp';
 import spongebobSkyImg from '@/assets/spongebob-sky.webp';
@@ -20,7 +21,7 @@ const FLOWER_CLOUDS = [
 
 export const BubbleBackground: React.FC<BubbleBackgroundProps> = ({ theme, connectionState }) => {
   const isConnected = connectionState === 'connected';
-  const isDay = theme === 'bikinibottom';
+  const isDay = isDayTheme(theme);
 
   const bubbles = useMemo(
     () =>
