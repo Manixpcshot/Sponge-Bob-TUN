@@ -44,9 +44,8 @@ jobs:
             Write-Host "::notice title=debug-xray::downloaded size=$((Get-Item $zipPath).Length) sha256=$actual"
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $zip = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-            foreach ($e in $zip.Entries) {
-              Write-Host "::notice title=zip-entry::$($e.FullName) | len=$($e.Length)"
-            }
+            $names = @($zip.Entries | ForEach-Object { "$($_.FullName):$($_.Length)" })
+            Write-Host "::notice title=zip-entries::count=$($names.Count) :: $($names -join ' || ')"
             $zip.Dispose()
             $dest = Join-Path $env:RUNNER_TEMP 'xray-extract-test'
             if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }

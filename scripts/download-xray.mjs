@@ -114,17 +114,33 @@ function writeStepSummary(text) {
 function extractZip(zipPath, targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
   if (process.platform === 'win32') {
-    execFileSync(
-      'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-Command',
-        // $ErrorActionPreference=Stop so Expand-Archive failures throw instead of exiting 0
-        `$ErrorActionPreference='Stop'; Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`,
-      ],
-      { stdio: 'inherit' },
-    );
+    // Prefer Windows' built-in bsdtar (System32\tar.exe): robust against archive
+    // layout quirks that make Expand-Archive fail with silent non-terminating errors.
+    try {
+      execFileSync('tar', ['-xf', zipPath, '-C', targetDir], { stdio: 'inherit' });
+      return;
+    } catch (tarErr) {
+      console.warn(`[xray:download] tar extraction failed (${tarErr.message}); falling back to Expand-Archive`);
+    }
+    let psStderr = '';
+    try {
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          // $ErrorActionPreference=Stop so Expand-Archive failures throw instead of exiting 0
+          `$ErrorActionPreference='Stop'; Expand-Archive -Path '${zipPath.replace(/'/g, "''")}' -DestinationPath '${targetDir.replace(/'/g, "''")}' -Force`,
+        ],
+        { stdio: ['ignore', 'inherit', 'pipe'] },
+      );
+    } catch (psErr) {
+      psStderr = String(psErr.stderr || '');
+      throw new Error(
+        `Extraction failed (tar + Expand-Archive): ${psErr.message}${psStderr ? ` | powershell: ${psStderr.slice(0, 400).trim()}` : ''}`,
+      );
+    }
   } else {
     execFileSync('unzip', ['-o', zipPath, '-d', targetDir], { stdio: 'inherit' });
   }
