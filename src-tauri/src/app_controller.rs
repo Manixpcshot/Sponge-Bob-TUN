@@ -171,23 +171,31 @@ impl AppController {
             c1.probe_all_latencies().await;
         });
 
-        // Auto-update check on launch
+        // Auto-update check on launch + periodic re-check every 6 hours
         let c2 = self.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(1800)).await;
-            if c2.shutting_down.load(Ordering::Relaxed) {
-                return;
-            }
-            let (auto_chk, auto_inst) = {
-                let g = c2.state.lock().unwrap();
-                (
-                    g.vault.settings.auto_update_on_launch,
-                    g.vault.settings.auto_install_update_on_launch,
-                )
-            };
-            if auto_chk {
-                let temp_dir = c2.data_dir.join("updates");
-                let _ = c2.updater.check_for_updates(auto_inst, &temp_dir).await;
+            loop {
+                if c2.shutting_down.load(Ordering::Relaxed) {
+                    return;
+                }
+                let (auto_chk, auto_inst, auto_dl, skip) = {
+                    let g = c2.state.lock().unwrap();
+                    (
+                        g.vault.settings.auto_update_on_launch,
+                        g.vault.settings.auto_install_update_on_launch,
+                        g.vault.settings.auto_download_updates,
+                        g.vault.settings.skip_update_version.clone(),
+                    )
+                };
+                if auto_chk {
+                    let temp_dir = c2.data_dir.join("updates");
+                    let _ = c2
+                        .updater
+                        .check_for_updates(auto_inst, auto_dl, skip.as_deref(), &temp_dir)
+                        .await;
+                }
+                tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
             }
         });
 
@@ -1220,6 +1228,12 @@ impl AppController {
             if let Some(v) = patch.auto_update_on_launch {
                 g.vault.settings.auto_update_on_launch = v;
             }
+            if let Some(v) = patch.auto_download_updates {
+                g.vault.settings.auto_download_updates = v;
+            }
+            if let Some(v) = patch.skip_update_version {
+                g.vault.settings.skip_update_version = v;
+            }
             if let Some(v) = patch.auto_install_update_on_launch {
                 g.vault.settings.auto_install_update_on_launch = v;
             }
@@ -1286,12 +1300,33 @@ impl AppController {
 
     pub async fn check_updates(&self) -> UpdateStatus {
         let temp_dir = self.data_dir.join("updates");
-        self.updater.check_for_updates(false, &temp_dir).await
+        let skip = self
+            .state
+            .lock()
+            .unwrap()
+            .vault
+            .settings
+            .skip_update_version
+            .clone();
+        self.updater
+            .check_for_updates(false, false, skip.as_deref(), &temp_dir)
+            .await
     }
 
     pub async fn install_update(&self) {
         let temp_dir = self.data_dir.join("updates");
-        let _ = self.updater.check_for_updates(true, &temp_dir).await;
+        let skip = self
+            .state
+            .lock()
+            .unwrap()
+            .vault
+            .settings
+            .skip_update_version
+            .clone();
+        let _ = self
+            .updater
+            .check_for_updates(true, true, skip.as_deref(), &temp_dir)
+            .await;
     }
 
     pub fn should_minimize_to_tray(&self) -> bool {

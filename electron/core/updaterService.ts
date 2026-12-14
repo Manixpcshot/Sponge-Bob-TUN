@@ -36,6 +36,8 @@ interface GithubReleaseResponse {
 export class UpdaterService {
   private status: UpdateStatus;
   private autoInstallOnDownload = true;
+  private autoDownloadEnabled = true;
+  private skipVersion: string | null = null;
   private isPackaged = false;
   private readonly logger: SafeLogger;
   private readonly onStatusChange: (status: UpdateStatus) => void;
@@ -70,6 +72,21 @@ export class UpdaterService {
     this.autoInstallOnDownload = enabled;
   }
 
+  setAutoDownloadEnabled(enabled: boolean): void {
+    this.autoDownloadEnabled = enabled;
+    if (this.autoUpdaterInstance) {
+      this.autoUpdaterInstance.autoDownload = enabled;
+    }
+  }
+
+  setSkipVersion(version: string | null): void {
+    this.skipVersion = version ? version.replace(/^v/i, '') : null;
+  }
+
+  private isSkipped(version: string): boolean {
+    return Boolean(this.skipVersion) && version.replace(/^v/i, '') === this.skipVersion;
+  }
+
   private emit(patch: Partial<UpdateStatus>): void {
     this.status = { ...this.status, ...patch };
     this.onStatusChange(this.getStatus());
@@ -102,7 +119,7 @@ export class UpdaterService {
       const { autoUpdater } = require('electron-updater') as typeof import('electron-updater');
       this.autoUpdaterInstance = autoUpdater;
 
-      autoUpdater.autoDownload = true;
+      autoUpdater.autoDownload = this.autoDownloadEnabled;
       autoUpdater.autoInstallOnAppQuit = true;
       autoUpdater.allowPrerelease = false;
       autoUpdater.logger = {
@@ -116,6 +133,11 @@ export class UpdaterService {
       });
 
       autoUpdater.on('update-available', (info) => {
+        if (this.isSkipped(info.version)) {
+          this.logger.info(`Skipping update v${info.version} (user choice)`);
+          this.emit({ stage: 'up-to-date', percent: undefined });
+          return;
+        }
         this.emit({
           stage: 'available',
           latestVersion: info.version,
@@ -132,6 +154,9 @@ export class UpdaterService {
       });
 
       autoUpdater.on('update-downloaded', async (info) => {
+        if (this.isSkipped(info.version)) {
+          return;
+        }
         this.emit({
           stage: 'downloaded',
           latestVersion: info.version,
@@ -244,11 +269,20 @@ export class UpdaterService {
       const data = (await res.json()) as GithubReleaseResponse;
       const latest = (data.tag_name || '').replace(/^v/i, '');
       if (latest && compareSemver(latest, this.status.currentVersion) > 0) {
+        if (this.isSkipped(latest)) {
+          this.emit({ stage: 'up-to-date', percent: undefined });
+          return this.getStatus();
+        }
         this.emit({
           stage: 'available',
           latestVersion: latest,
           releaseUrl: data.html_url || RELEASES_URL,
         });
+
+        // Respect "auto-download" preference (manual install still works).
+        if (!this.autoDownloadEnabled) {
+          return this.getStatus();
+        }
 
         // If running inside single-file Windows Portable .exe, auto-download new Portable .exe
         if (this.isPortableBuild() && process.env.PORTABLE_EXECUTABLE_FILE && Array.isArray(data.assets)) {
@@ -286,6 +320,18 @@ export class UpdaterService {
     if (this.autoUpdaterInstance) {
       this.autoUpdaterInstance.quitAndInstall(true, true);
       return;
+    }
+
+    // Manual install while auto-download was off: fetch the portable asset now.
+    if (this.pendingPortableAsset && !this.pendingPortableAsset.downloadedPath) {
+      try {
+        await this.downloadPortableUpdate(
+          this.pendingPortableAsset.version,
+          this.pendingPortableAsset.url,
+        );
+      } catch {
+        // fall through to no-op below
+      }
     }
 
     const portableExe = process.env.PORTABLE_EXECUTABLE_FILE;

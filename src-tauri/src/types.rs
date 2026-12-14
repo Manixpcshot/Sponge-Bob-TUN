@@ -51,6 +51,10 @@ pub struct SubscriptionUserInfo {
     pub updated_at: i64,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn default_protocol() -> String {
     "vless".to_string()
 }
@@ -190,6 +194,10 @@ pub struct AppSettings {
     pub fallback_failure_threshold: u32,
     pub auto_update_on_launch: bool,
     pub auto_install_update_on_launch: bool,
+    #[serde(default = "default_true")]
+    pub auto_download_updates: bool,
+    #[serde(default)]
+    pub skip_update_version: Option<String>,
     pub minimize_to_tray_on_close: bool,
     pub custom_sponge_mascot_data_url: Option<String>,
     pub custom_crab_mascot_data_url: Option<String>,
@@ -216,6 +224,8 @@ impl Default for AppSettings {
             fallback_failure_threshold: 3,
             auto_update_on_launch: true,
             auto_install_update_on_launch: true,
+            auto_download_updates: true,
+            skip_update_version: None,
             minimize_to_tray_on_close: true,
             custom_sponge_mascot_data_url: None,
             custom_crab_mascot_data_url: None,
@@ -251,6 +261,9 @@ pub struct AppSettingsPatch {
     pub fallback_failure_threshold: Option<u32>,
     pub auto_update_on_launch: Option<bool>,
     pub auto_install_update_on_launch: Option<bool>,
+    pub auto_download_updates: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub skip_update_version: Option<Option<String>>,
     pub minimize_to_tray_on_close: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub custom_sponge_mascot_data_url: Option<Option<String>>,

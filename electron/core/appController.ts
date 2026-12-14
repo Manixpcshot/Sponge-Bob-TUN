@@ -65,6 +65,7 @@ export class AppController {
   private readonly statsClient: XrayStatsClient;
   private readonly systemProxy: SystemProxyManager;
   private readonly updater: UpdaterService;
+  private updateCheckTimer: ReturnType<typeof setInterval> | null = null;
   private readonly callbacks: ControllerCallbacks;
 
   private connectionState: ConnectionState = 'disconnected';
@@ -128,6 +129,8 @@ export class AppController {
       beforeQuitCleanup: () => this.shutdown(),
     });
     this.updater.setAutoInstallOnLaunch(this.vaultState.settings.autoInstallUpdateOnLaunch);
+    this.updater.setAutoDownloadEnabled(this.vaultState.settings.autoDownloadUpdates);
+    this.updater.setSkipVersion(this.vaultState.settings.skipUpdateVersion);
 
     this.recomputeQuotaAlert(false);
   }
@@ -144,6 +147,12 @@ export class AppController {
       setTimeout(() => {
         void this.updater.checkForUpdates(true);
       }, 1800);
+      // Periodic background re-check (every 6 hours).
+      this.updateCheckTimer = setInterval(() => {
+        if (this.vaultState.settings.autoUpdateOnLaunch) {
+          void this.updater.checkForUpdates(true);
+        }
+      }, 6 * 60 * 60 * 1000);
     }
   }
 
@@ -736,6 +745,8 @@ export class AppController {
     this.connectionMode = next.autoBestServer ? 'auto' : 'manual';
     this.fallbackTracker.setThreshold(next.fallbackFailureThreshold);
     this.updater.setAutoInstallOnLaunch(next.autoInstallUpdateOnLaunch);
+    this.updater.setAutoDownloadEnabled(next.autoDownloadUpdates);
+    this.updater.setSkipVersion(next.skipUpdateVersion);
 
     this.store.save(this.vaultState);
 
@@ -993,6 +1004,10 @@ export class AppController {
   }
 
   async shutdown(): Promise<void> {
+    if (this.updateCheckTimer !== null) {
+      clearInterval(this.updateCheckTimer);
+      this.updateCheckTimer = null;
+    }
     if (this.latencyTimer) {
       clearInterval(this.latencyTimer);
       this.latencyTimer = null;

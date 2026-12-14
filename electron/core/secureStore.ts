@@ -41,6 +41,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fallbackFailureThreshold: 3,
   autoUpdateOnLaunch: true,
   autoInstallUpdateOnLaunch: true,
+  autoDownloadUpdates: true,
+  skipUpdateVersion: null,
   minimizeToTrayOnClose: true,
   customSpongeMascotDataUrl: null,
   customCrabMascotDataUrl: null,
