@@ -27,6 +27,9 @@ import { SimpleMode } from './components/SimpleMode';
 import { MiniBar } from './components/MiniBar';
 import { FriendMascots } from './components/Mascots';
 import { CommandPalette, type PaletteGroup } from './components/CommandPalette';
+import { UpdateModal } from './components/UpdateModal';
+import { StatusBar } from './components/StatusBar';
+import { fireConfetti } from './confetti';
 import {
   Gauge,
   Globe,
@@ -88,6 +91,8 @@ export function App() {
   );
   const [qrShare, setQrShare] = useState<{ uri: string; serverName: string } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateDismissedFor, setUpdateDismissedFor] = useState<string | null>(null);
   const prevConnectedRef = useRef(false);
   const tourCheckedRef = useRef(false);
 
@@ -461,6 +466,7 @@ export function App() {
       const newIds = Array.from(new Set(ids)).filter((id) => !next.achievements.includes(id));
       if (newIds.length > 0) {
         const medals = t.progress.medals as Record<string, string>;
+        fireConfetti();
         for (const id of newIds) {
           playChime();
           pushToast({
@@ -529,6 +535,20 @@ export function App() {
       }
     }
   }, [snapshot]);
+
+  // ---- Update prompt: surface the modal when an update is ready to install ----
+  useEffect(() => {
+    const st = snapshot?.updateStatus;
+    if (!st) return;
+    if (st.stage === 'downloaded' && st.latestVersion) {
+      if (
+        st.latestVersion !== updateDismissedFor &&
+        st.latestVersion !== (settings.skipUpdateVersion ?? '')
+      ) {
+        setUpdateModalOpen(true);
+      }
+    }
+  }, [snapshot?.updateStatus, updateDismissedFor, settings.skipUpdateVersion]);
 
   // ---- Global keyboard shortcuts ----
   useEffect(() => {
@@ -828,6 +848,7 @@ export function App() {
                 hasServers={snapshot.servers.length > 0}
                 settings={settings}
                 connectedSince={snapshot.connectedSince}
+                traffic={snapshot.traffic}
                 errorMessage={snapshot.errorMessage}
                 xrayAvailable={snapshot.xrayAvailable}
                 onConnect={async () => {
@@ -1134,6 +1155,39 @@ export function App() {
           }}
           onExpand={() => setMiniBarActive(false)}
         />
+      )}
+
+      {settings.uiMode === 'full' && (
+        <StatusBar
+          t={t}
+          snapshot={snapshot}
+          onOpenPalette={() => setPaletteOpen(true)}
+          onOpenUpdate={() => setUpdateModalOpen(true)}
+        />
+      )}
+
+      {updateModalOpen && (
+      <UpdateModal
+        t={t}
+        status={snapshot.updateStatus}
+        onInstall={async () => {
+          setUpdateModalOpen(false);
+          await bridge.installUpdate();
+        }}
+        onSkipVersion={() => {
+          const v = snapshot.updateStatus.latestVersion ?? null;
+          setUpdateModalOpen(false);
+          setUpdateDismissedFor(v);
+          if (v) {
+            void handleUpdateSettings({ skipUpdateVersion: v });
+          }
+        }}
+        onLater={() => {
+          setUpdateModalOpen(false);
+          setUpdateDismissedFor(snapshot.updateStatus.latestVersion ?? null);
+        }}
+        onOpenReleases={() => void bridge.openGithubRepo('releases')}
+      />
       )}
 
       <PasswordModal
