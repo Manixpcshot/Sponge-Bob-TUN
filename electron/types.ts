@@ -140,6 +140,10 @@ export interface AppSettings {
   fallbackFailureThreshold: number;
   autoUpdateOnLaunch: boolean;
   autoInstallUpdateOnLaunch: boolean;
+  /** Auto-download updates in background once detected. */
+  autoDownloadUpdates: boolean;
+  /** Version the user chose to skip (never nag about it again). */
+  skipUpdateVersion: string | null;
   minimizeToTrayOnClose: boolean;
   customSpongeMascotDataUrl: string | null;
   customCrabMascotDataUrl: string | null;

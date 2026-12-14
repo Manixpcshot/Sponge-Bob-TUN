@@ -17,6 +17,7 @@ import type {
   ConnectionMode,
   ConnectionState,
   PublicServerInfo,
+  TrafficStatsSnapshot,
 } from '../../electron/types';
 import type { TranslationKeys } from '../i18n/fa';
 import { CountryFlag } from './CountryFlag';
@@ -40,6 +41,7 @@ interface ConnectionHeroProps {
   hasServers: boolean;
   settings: AppSettings;
   connectedSince: number | null;
+  traffic?: TrafficStatsSnapshot;
   errorMessage: string | null;
   xrayAvailable: boolean;
   onConnect: () => Promise<void>;
@@ -56,6 +58,23 @@ function formatDuration(ms: number): string {
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
+function sessionDuration(since: number | null): string {
+  if (!since) return '00:00';
+  const secs = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatSessionBytes(bytes: number): string {
+  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GB`;
+  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
 export const ConnectionHero: React.FC<ConnectionHeroProps> = ({
   t,
   isFa,
@@ -66,6 +85,7 @@ export const ConnectionHero: React.FC<ConnectionHeroProps> = ({
   hasServers,
   settings,
   connectedSince,
+  traffic,
   errorMessage,
   xrayAvailable,
   onConnect,
@@ -240,6 +260,27 @@ export const ConnectionHero: React.FC<ConnectionHeroProps> = ({
                 {connectionMode === 'auto' ? t.servers.autoActiveBadge : t.connection.manualMode}
               </span>
             </div>
+
+            {/* Live session stats: duration + session traffic */}
+            {isConnected && (
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-mono"
+                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                >
+                  ⏱ {sessionDuration(connectedSince)}
+                </span>
+                {traffic && (
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-mono"
+                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--text-secondary)' }}
+                  >
+                    ↑ {formatSessionBytes(traffic.sessionUploadBytes)} · ↓{' '}
+                    {formatSessionBytes(traffic.sessionDownloadBytes)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Active / Selected Server summary */}
             <div className="flex items-center justify-center sm:justify-start gap-2 min-w-0">

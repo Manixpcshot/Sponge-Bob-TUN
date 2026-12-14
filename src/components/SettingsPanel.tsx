@@ -836,6 +836,49 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               </div>
             </div>
 
+            {/* Auto-update preferences */}
+            <div
+              className="p-4 rounded-xl border space-y-2.5"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+                {t.settingsModal.autoUpdateGroup}
+              </div>
+              {(
+                [
+                  ['autoUpdateOnLaunch', t.settingsModal.autoUpdateOnLaunch],
+                  ['autoDownloadUpdates', t.settingsModal.autoDownloadUpdates],
+                  ['autoInstallUpdateOnLaunch', t.settingsModal.autoInstallUpdate],
+                ] as Array<[keyof AppSettings, string]>
+              ).map(([key, label]) => {
+                const enabled = Boolean(settings[key]);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => void onUpdateSettings({ [key]: !enabled } as Partial<AppSettings>)}
+                    className="w-full rounded-xl border px-3 py-2 flex items-center justify-between text-xs font-semibold cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-input)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <span>{label}</span>
+                    <span
+                      className="px-2.5 py-0.5 rounded-lg text-[10px] font-bold"
+                      style={{
+                        backgroundColor: enabled ? 'var(--accent-yellow)' : 'var(--bg-surface)',
+                        color: enabled ? '#0f172a' : 'var(--text-muted)',
+                      }}
+                    >
+                      {enabled ? t.split.on : t.split.off}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             {updateStageLabel && (
               <div
                 className="p-3 rounded-xl text-xs font-semibold border"

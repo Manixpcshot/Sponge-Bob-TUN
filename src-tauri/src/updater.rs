@@ -111,6 +111,8 @@ impl UpdaterService {
     pub async fn check_for_updates(
         &self,
         auto_install: bool,
+        auto_download: bool,
+        skip_version: Option<&str>,
         temp_dir: &Path,
     ) -> UpdateStatus {
         self.emit(UpdateStatus {
@@ -217,6 +219,23 @@ impl UpdaterService {
             return st;
         }
 
+        // User asked to skip this version — never nag about it again.
+        if let Some(skip) = skip_version {
+            let skip_clean = skip.trim().trim_start_matches(['v', 'V']);
+            if skip_clean.eq_ignore_ascii_case(latest_str.trim_start_matches(['v', 'V'])) {
+                let st = UpdateStatus {
+                    stage: "up-to-date".to_string(),
+                    current_version: self.current_version.clone(),
+                    latest_version: Some(latest_str),
+                    percent: None,
+                    message: None,
+                    release_url: Some(release.html_url),
+                };
+                self.emit(st.clone());
+                return st;
+            }
+        }
+
         let portable = is_portable_runtime();
         let target_asset = if portable {
             release.assets.iter().find(|a| {
@@ -243,7 +262,7 @@ impl UpdaterService {
             return st;
         };
 
-        if !auto_install || !cfg!(windows) {
+        if !(auto_install || auto_download) || !cfg!(windows) {
             let st = UpdateStatus {
                 stage: "available".to_string(),
                 current_version: self.current_version.clone(),
@@ -338,6 +357,13 @@ impl UpdaterService {
             message: None,
             release_url: Some(release.html_url),
         });
+
+        // Background download without install: keep the app running.
+        if !auto_install {
+            self.logger
+                .info(&format!("Update v{} downloaded (waiting for user)", latest_str));
+            return self.get_status();
+        }
 
         self.logger
             .info(&format!("Update v{} downloaded; applying silently...", latest_str));
